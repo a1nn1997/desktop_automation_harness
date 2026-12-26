@@ -1,4 +1,4 @@
-//! DeepSeek Harness-compatible orchestration, runtime and document tools:
+//! Harness orchestration, runtime and document tools:
 //! `run_code`, `workflow`, `ralph`, `cordis_inspect`, `lsp`,
 //! `load_workspace_dependencies`, `document_convert` / `document_recalculate` /
 //! `document_render`, `enter_worktree` / `exit_worktree` and the subagent
@@ -22,7 +22,7 @@ use crate::agent_orchestration::{AgentManager, AgentRequest, AgentRunInfo, Agent
 use crate::mcp::protocol::{CallToolResult, Content};
 use crate::skills::SkillRegistry;
 use crate::tools::fs::Workspace;
-use crate::tools::harness::DeepSeekHarness;
+use crate::tools::harness::ModelGateway;
 use crate::tools::{object_schema, opt_str, opt_u64, req_str, truncate_chars, ToolRegistry};
 
 const MAX_BRIDGE_OUTPUT: usize = 200_000;
@@ -895,7 +895,7 @@ pub fn register(
     registry: &Arc<ToolRegistry>,
     workspace: Arc<Workspace>,
     data_dir: PathBuf,
-    harness: Arc<DeepSeekHarness>,
+    harness: Arc<ModelGateway>,
     agents: Arc<AgentManager>,
     skills: Arc<SkillRegistry>,
 ) {
@@ -2068,7 +2068,7 @@ mod tests {
             |args| async move { Ok(CallToolResult::text(req_str(&args, "text")?.to_string())) },
         );
         let harness =
-            Arc::new(crate::tools::harness::DeepSeekHarness::new(Default::default()).unwrap());
+            Arc::new(crate::tools::harness::ModelGateway::new(Default::default()).unwrap());
         let agents = AgentManager::new(Default::default(), ws.root());
         let skills = SkillRegistry::new(&ws.root(), Default::default());
         register(&reg, ws.clone(), data.clone(), harness, agents, skills);
@@ -2333,7 +2333,7 @@ mod tests {
         let reg = Arc::new(ToolRegistry::new());
         crate::agent_orchestration::register_tools(&reg, agents.clone());
         let harness =
-            Arc::new(crate::tools::harness::DeepSeekHarness::new(Default::default()).unwrap());
+            Arc::new(crate::tools::harness::ModelGateway::new(Default::default()).unwrap());
         let skills = SkillRegistry::new(&ws.root(), Default::default());
         // Reuse the full registration by mimicking setup; worktree/git not needed.
         register(

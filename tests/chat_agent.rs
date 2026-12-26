@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use mcp_ide::chat::{AgentEvent, ChatSession};
 use mcp_ide::tools::fs::Workspace;
-use mcp_ide::tools::harness::{DeepSeekHarness, HarnessConfig};
+use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
 use mcp_ide::tools::ToolRegistry;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -238,7 +238,7 @@ async fn streaming_agent_calls_tools_and_keeps_history() {
     let registry = ToolRegistry::new();
     mcp_ide::tools::fs::register(&registry, ws.clone());
 
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url,
         model: "fake-model".into(),
         auto_discover_local: false,
@@ -359,7 +359,7 @@ async fn chat_errors_roll_back_the_user_turn() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     drop(listener);
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url: format!("http://{addr}/v1"),
         model: "fake-model".into(),
         auto_discover_local: false,
@@ -400,7 +400,7 @@ async fn skill_catalog_and_explicit_invocation_reach_the_model() {
     let skills = mcp_ide::skills::SkillRegistry::new(
         &ws,
         mcp_ide::skills::SkillsConfig {
-            dsh_home: Some(dir.path().join("dsh-home")),
+            skills_home: Some(dir.path().join("dsh-home")),
             agents_home: Some(dir.path().join("agents-home")),
             ..Default::default()
         },
@@ -417,7 +417,7 @@ async fn skill_catalog_and_explicit_invocation_reach_the_model() {
     mcp_ide::skills::register_tools(&registry, skills.clone());
     plugins.apply(&registry, &skills);
 
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url,
         model: "fake-model".into(),
         auto_discover_local: false,
@@ -469,7 +469,7 @@ async fn cancellation_aborts_delayed_stream_quickly_and_rolls_back_turn() {
     let ws = Arc::new(Workspace::new(dir.path()).unwrap());
     let registry = ToolRegistry::new();
     mcp_ide::tools::fs::register(&registry, ws);
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url,
         model: "fake-model".into(),
         auto_discover_local: false,
@@ -554,7 +554,7 @@ async fn cancellation_between_tool_calls_prevents_subsequent_mutation() {
             }
         },
     );
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url,
         model: "fake-model".into(),
         auto_discover_local: false,
@@ -600,7 +600,7 @@ async fn cancellation_between_tool_calls_prevents_subsequent_mutation() {
 #[tokio::test]
 async fn fragmented_utf8_survives_streaming_and_final_response() {
     let (base_url, _) = start_fake_model().await;
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url,
         model: "fake-model".into(),
         auto_discover_local: false,

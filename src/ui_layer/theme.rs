@@ -39,7 +39,7 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
-/// Palette + metrics derived from the DeepSeek Harness design platform.
+/// Palette and metrics used by the Ann Harness desktop design system.
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub dark: bool,
@@ -240,8 +240,8 @@ pub fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
 // Fonts
 // ---------------------------------------------------------------------------
 
-const FAMILY_BOLD: &str = "dsh-bold";
-const FAMILY_MEDIUM: &str = "dsh-medium";
+const FAMILY_BOLD: &str = "harness-bold";
+const FAMILY_MEDIUM: &str = "harness-medium";
 
 pub fn font_regular(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
@@ -264,7 +264,7 @@ fn load_first(candidates: &[&str]) -> Option<Vec<u8>> {
 }
 
 /// Register system UI fonts (Noto Sans / DejaVu Sans Mono when available) so
-/// the egui app matches the DSH web typography, with egui's bundled fonts as
+/// the egui app matches the Harness typography, with egui's bundled fonts as
 /// fallbacks everywhere else.
 pub fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
@@ -297,37 +297,39 @@ pub fn setup_fonts(ctx: &egui::Context) {
     let mut mono_family: Vec<String> = Vec::new();
 
     if let Some(bytes) = regular {
-        fonts
-            .font_data
-            .insert("dsh-sans".to_owned(), Arc::new(FontData::from_owned(bytes)));
-        prop.push("dsh-sans".to_owned());
+        fonts.font_data.insert(
+            "harness-sans".to_owned(),
+            Arc::new(FontData::from_owned(bytes)),
+        );
+        prop.push("harness-sans".to_owned());
     } else {
         prop.push("Ubuntu-Light".to_owned());
     }
     if let Some(bytes) = bold {
         fonts.font_data.insert(
-            "dsh-sans-bold".to_owned(),
+            "harness-sans-bold".to_owned(),
             Arc::new(FontData::from_owned(bytes)),
         );
-        bold_family.push("dsh-sans-bold".to_owned());
+        bold_family.push("harness-sans-bold".to_owned());
     } else {
         bold_family.extend(prop.iter().cloned());
     }
     if let Some(bytes) = medium {
         fonts.font_data.insert(
-            "dsh-sans-medium".to_owned(),
+            "harness-sans-medium".to_owned(),
             Arc::new(FontData::from_owned(bytes)),
         );
-        medium_family.push("dsh-sans-medium".to_owned());
+        medium_family.push("harness-sans-medium".to_owned());
     } else {
         medium_family.extend(prop.iter().cloned());
-        medium_family.push("dsh-sans-bold".to_owned());
+        medium_family.push("harness-sans-bold".to_owned());
     }
     if let Some(bytes) = mono {
-        fonts
-            .font_data
-            .insert("dsh-mono".to_owned(), Arc::new(FontData::from_owned(bytes)));
-        mono_family.push("dsh-mono".to_owned());
+        fonts.font_data.insert(
+            "harness-mono".to_owned(),
+            Arc::new(FontData::from_owned(bytes)),
+        );
+        mono_family.push("harness-mono".to_owned());
     } else {
         mono_family.push("Hack".to_owned());
     }
@@ -384,7 +386,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
     });
 }
 
-/// Push DSH colors into egui's `Visuals` so stock widgets (text edits,
+/// Push Harness colors into egui's `Visuals` so stock widgets (text edits,
 /// scroll areas, combo menus, checkboxes) blend into the clone.
 pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     let t = Theme::new(dark);
@@ -591,7 +593,7 @@ pub fn paint_elided(
 }
 
 // ---------------------------------------------------------------------------
-// Icons (16x16 design grid, custom painted to mirror the DSH icon set)
+// Icons (16x16 design grid, custom painted to mirror the Harness icon set)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

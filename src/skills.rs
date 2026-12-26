@@ -1,4 +1,4 @@
-//! Skill discovery, catalog and `skill` tool, mirroring DeepSeek Harness.
+//! Skill discovery, catalog and `skill` tool, used by Harness.
 //!
 //! Skills are instruction bundles on disk: either a directory bundle
 //! `<name>/SKILL.md` or a flat `<name>.md` file directly under a scanned root
@@ -7,10 +7,10 @@
 //! `whenToUse`, `metadata`, `disable-model-invocation` and `user-invocable`.
 //!
 //! Roots are scanned in priority order (lower rank wins duplicate names):
-//! project `.dsh/skills` (100), `.agents/skills` (200), project
-//! `.harness/skills` (50), custom dirs (300), user `~/.dsh/skills` (400),
-//! `~/.harness/skills` (450), `~/.agents/skills` (500), bundled (600), plus
-//! runtime skills contributed by plugins (250).
+//! project `.harness/skills` (50), legacy project `.dsh/skills` (100),
+//! `.agents/skills` (200), custom dirs (300), plugin-provided skills (250),
+//! legacy user `~/.dsh/skills` (400), `~/.harness/skills` (450),
+//! `~/.agents/skills` (500), bundled (600).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -69,8 +69,10 @@ pub struct Skill {
 pub struct SkillsConfig {
     /// Additional local skill roots scanned at rank 300.
     pub custom_dirs: Vec<PathBuf>,
-    /// Override for the user DSH config home (default `$DSH_HOME` or `~/.dsh`).
-    pub dsh_home: Option<PathBuf>,
+    /// Override for the user skills home (default `$HARNESS_SKILLS_HOME`,
+    /// legacy `$DSH_HOME`, or `~/.harness`).
+    #[serde(default, alias = "dsh_home")]
+    pub skills_home: Option<PathBuf>,
     /// Override for the shared agents home (default `$DSH_AGENTS_HOME` or `~/.agents`).
     pub agents_home: Option<PathBuf>,
     /// Optional bundled skill root scanned at rank 600.
@@ -83,7 +85,7 @@ impl Default for SkillsConfig {
     fn default() -> Self {
         Self {
             custom_dirs: Vec::new(),
-            dsh_home: None,
+            skills_home: None,
             agents_home: None,
             bundled_dir: None,
             catalog_description_max_length: 500,
@@ -96,7 +98,7 @@ pub struct SkillRoot {
     pub rank: u32,
     pub source: String,
     pub path: PathBuf,
-    /// Skip entries starting with `.` (used for the user DSH root to skip `.system`).
+    /// Skip entries starting with `.` (used for the legacy user root to skip `.system`).
     pub skip_hidden: bool,
     pub exists: bool,
 }
@@ -125,14 +127,16 @@ pub fn project_root(workspace_root: &Path) -> PathBuf {
 pub fn resolve_roots(workspace_root: &Path, cfg: &SkillsConfig) -> Vec<SkillRoot> {
     let project = project_root(workspace_root);
     let home = home_dir();
-    let dsh_home = cfg.dsh_home.clone().unwrap_or_else(|| {
-        std::env::var_os("DSH_HOME")
+    let skills_home = cfg.skills_home.clone().unwrap_or_else(|| {
+        std::env::var_os("HARNESS_SKILLS_HOME")
+            .or_else(|| std::env::var_os("DSH_HOME"))
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".dsh"))
     });
     let agents_home = cfg.agents_home.clone().unwrap_or_else(|| {
-        std::env::var_os("DSH_AGENTS_HOME")
+        std::env::var_os("HARNESS_AGENTS_HOME")
+            .or_else(|| std::env::var_os("DSH_AGENTS_HOME"))
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".agents"))
@@ -147,7 +151,7 @@ pub fn resolve_roots(workspace_root: &Path, cfg: &SkillsConfig) -> Vec<SkillRoot
         },
         SkillRoot {
             rank: 100,
-            source: "project-dsh".into(),
+            source: "project-legacy".into(),
             path: project.join(".dsh/skills"),
             skip_hidden: true,
             exists: false,
@@ -176,8 +180,8 @@ pub fn resolve_roots(workspace_root: &Path, cfg: &SkillsConfig) -> Vec<SkillRoot
     }
     roots.push(SkillRoot {
         rank: 400,
-        source: "user-dsh".into(),
-        path: dsh_home.join("skills"),
+        source: "user-legacy".into(),
+        path: skills_home.join("skills"),
         skip_hidden: true,
         exists: false,
     });
@@ -1119,7 +1123,7 @@ mod tests {
         let project = dir.path().join("repo");
         std::fs::create_dir_all(project.join(".git")).unwrap();
         std::fs::create_dir_all(project.join("sub/dir")).unwrap();
-        // project-dsh (100) beats project-agents (200), custom (300), user-dsh (400)
+        // project-legacy (100) beats project-agents (200), custom (300), user-legacy (400)
         let s = project.join(".dsh/skills");
         write_skill(&s, "alpha", "alpha", "from project dsh", "", "dsh body");
         let s2 = project.join(".agents/skills");
@@ -1166,7 +1170,7 @@ mod tests {
 
         let cfg = SkillsConfig {
             custom_dirs: vec![dir.path().join("custom")],
-            dsh_home: Some(dir.path().join("dshhome")),
+            skills_home: Some(dir.path().join("dshhome")),
             agents_home: Some(dir.path().join("agentshome")),
             ..Default::default()
         };
@@ -1245,7 +1249,7 @@ mod tests {
             "Secret instructions.",
         );
         let cfg = SkillsConfig {
-            dsh_home: Some(dir.path().join("dshhome")),
+            skills_home: Some(dir.path().join("dshhome")),
             agents_home: Some(dir.path().join("agentshome")),
             ..Default::default()
         };
@@ -1298,7 +1302,7 @@ mod tests {
         std::fs::create_dir_all(&ws).unwrap();
         let state = dir.path().join("skills.json");
         let cfg = SkillsConfig {
-            dsh_home: Some(dir.path().join("dsh-home")),
+            skills_home: Some(dir.path().join("dsh-home")),
             agents_home: Some(dir.path().join("agents-home")),
             ..Default::default()
         };

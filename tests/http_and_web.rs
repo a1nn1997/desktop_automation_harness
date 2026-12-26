@@ -234,3 +234,126 @@ async fn web_fetch_and_search_tools_work_against_local_server() {
     assert!(out.contains("Docs for examples"), "{out}");
     assert!(out.contains("https://rust-lang.org/"), "{out}");
 }
+
+#[tokio::test]
+async fn http_universal_gateway_exposes_openai_compatible_models_and_chat() {
+    use axum::routing::get as axum_get;
+    use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
+
+    // Loopback upstream implementing the standard OpenAI-compatible surface.
+    let upstream = axum::Router::new()
+        .route(
+            "/v1/models",
+            axum_get(|| async { axum::Json(json!({"object": "list", "data": [{"id": "demo-model"}]})) }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let model = body["model"].as_str().unwrap_or("demo-model").to_string();
+                axum::Json(json!({
+                    "id": "upstream-1",
+                    "object": "chat.completion",
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": format!("echo: {}", body["messages"][0]["content"].as_str().unwrap_or(""))}
+                    }],
+                    "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+                }))
+            }),
+        );
+    let upstream_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_addr = upstream_listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(upstream_listener, upstream).await.unwrap() });
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Arc::new(Workspace::new(dir.path()).unwrap());
+    let registry = Arc::new(ToolRegistry::new());
+    fs_tools::register(&registry, ws);
+    let gateway = ModelGateway::new(HarnessConfig {
+        api_key: Some("test-key".into()),
+        base_url: format!("http://{upstream_addr}/v1"),
+        model: "demo-model".into(),
+        auto_discover_local: false,
+        ..Default::default()
+    })
+    .unwrap();
+    let server = McpServer::new(registry, ServerInfo::default()).with_gateway(Arc::new(gateway));
+    let app = http::router(server, Some("s3cret-token".into()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let client = reqwest::Client::new();
+    // Gateway endpoints share the HTTP bearer-token guard.
+    assert_eq!(
+        client
+            .get(format!("{base}/v1/models"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        401
+    );
+    let models: Value = client
+        .get(format!("{base}/v1/models"))
+        .bearer_auth("s3cret-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(models["object"], "list");
+    assert!(models["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["id"] == "demo-model"));
+
+    let completion: Value = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth("s3cret-token")
+        .json(&json!({
+            "model": "demo-model",
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(completion["object"], "chat.completion");
+    assert_eq!(
+        completion["choices"][0]["message"]["content"],
+        "echo: hello"
+    );
+    assert_eq!(completion["usage"]["total_tokens"], 5);
+
+    let stream_rejected = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth("s3cret-token")
+        .json(&json!({
+            "model": "demo-model",
+            "stream": true,
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream_rejected.status().as_u16(), 400);
+
+    let health: Value = client
+        .get(format!("{base}/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health["gateway"]["model"], "demo-model");
+    assert_eq!(health["gateway"]["provider"], "OpenAI-compatible (local)");
+}

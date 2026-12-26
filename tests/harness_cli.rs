@@ -252,7 +252,7 @@ async fn interactive_cli_works_over_piped_input() {
     let stdout = String::from_utf8_lossy(&out.stdout);
 
     assert!(
-        stdout.contains("Ann Harness 0.1.0 — local MCP IDE CLI"),
+        stdout.contains("Ann Harness 0.2.0 — local MCP IDE CLI"),
         "{stdout}"
     );
     assert!(stdout.contains("/call <tool> [json-args]"), "{stdout}");
@@ -279,8 +279,8 @@ async fn interactive_cli_works_over_piped_input() {
     assert!(stdout.contains("No scheduled tasks."), "{stdout}");
     assert!(stdout.contains("\"name\": \"harness\""), "{stdout}");
     assert!(
-        stdout.contains("DEEPSEEK_API_KEY is not set"),
-        "plain text should hit the DeepSeek agent:\n{stdout}"
+        stdout.contains("No model provider is configured"),
+        "plain text should explain how to configure the model gateway:\n{stdout}"
     );
     assert!(stdout.trim_end().ends_with("bye"), "{stdout}");
 }

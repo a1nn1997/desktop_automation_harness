@@ -26,7 +26,7 @@ impl Default for ServerInfo {
             name: "mcp-ide".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             instructions: Some(
-                "Unified IDE tool gateway: filesystem, web, shell, DeepSeek harness/subagents, \
+                "Unified IDE tool gateway: filesystem, web, shell, model gateway, subagents, \
                  Freefall desktop control, scheduled tasks and code plans."
                     .into(),
             ),
@@ -38,11 +38,27 @@ impl Default for ServerInfo {
 pub struct McpServer {
     registry: Arc<ToolRegistry>,
     info: ServerInfo,
+    gateway: Option<Arc<crate::tools::harness::ModelGateway>>,
 }
 
 impl McpServer {
     pub fn new(registry: Arc<ToolRegistry>, info: ServerInfo) -> Self {
-        Self { registry, info }
+        Self {
+            registry,
+            info,
+            gateway: None,
+        }
+    }
+
+    /// Attach the vendor-neutral model gateway so the HTTP transport can also
+    /// expose standard `/v1/models` and `/v1/chat/completions` endpoints.
+    pub fn with_gateway(mut self, gateway: Arc<crate::tools::harness::ModelGateway>) -> Self {
+        self.gateway = Some(gateway);
+        self
+    }
+
+    pub fn gateway(&self) -> Option<&Arc<crate::tools::harness::ModelGateway>> {
+        self.gateway.as_ref()
     }
 
     pub fn registry(&self) -> &Arc<ToolRegistry> {
@@ -231,6 +247,8 @@ pub mod http {
         Router::new()
             .route("/health", get(health))
             .route("/mcp", post(mcp_post).get(mcp_get))
+            .route("/v1/models", get(gateway_models))
+            .route("/v1/chat/completions", post(gateway_chat))
             .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
             .with_state(state)
     }
@@ -247,7 +265,7 @@ pub mod http {
             );
         }
         let listener = tokio::net::TcpListener::bind(addr).await?;
-        tracing::info!(%addr, "MCP HTTP server listening (POST /mcp, GET /health)");
+        tracing::info!(%addr, "Harness HTTP server listening (POST /mcp, GET /health, GET /v1/models, POST /v1/chat/completions)");
         let mut allowed = Vec::new();
         if !host.is_empty() && !matches!(host.as_str(), "0.0.0.0" | "::") {
             allowed.push(host);
@@ -338,11 +356,193 @@ pub mod http {
     }
 
     async fn health(State(state): State<AppState>) -> Json<Value> {
+        let gateway = state.server.gateway().map(|g| {
+            let cfg = g.config();
+            json!({
+                "provider": g.provider_label(),
+                "model": cfg.model,
+                "local": g.is_local(),
+            })
+        });
         Json(json!({
             "status": "ok",
             "server": state.server.info().name,
             "version": state.server.info().version,
+            "gateway": gateway,
         }))
+    }
+
+    fn gateway_error(status: StatusCode, kind: &str, message: impl Into<String>) -> AxumResponse {
+        (
+            status,
+            Json(json!({
+                "error": {
+                    "message": message.into(),
+                    "type": kind,
+                    "param": null,
+                    "code": null,
+                }
+            })),
+        )
+            .into_response()
+    }
+
+    fn gateway_guard(state: &AppState, headers: &HeaderMap) -> Option<AxumResponse> {
+        if !request_origin_allowed(state, headers) {
+            return Some(gateway_error(
+                StatusCode::FORBIDDEN,
+                "invalid_request_error",
+                "forbidden: untrusted Host or Origin header",
+            ));
+        }
+        if !authorized(state, headers) {
+            return Some(
+                (
+                    StatusCode::UNAUTHORIZED,
+                    [(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"))],
+                    Json(json!({
+                        "error": {
+                            "message": "unauthorized",
+                            "type": "authentication_error",
+                            "param": null,
+                            "code": null,
+                        }
+                    })),
+                )
+                    .into_response(),
+            );
+        }
+        None
+    }
+
+    async fn gateway_models(State(state): State<AppState>, headers: HeaderMap) -> AxumResponse {
+        if let Some(resp) = gateway_guard(&state, &headers) {
+            return resp;
+        }
+        let Some(gateway) = state.server.gateway() else {
+            return gateway_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "server_error",
+                "model gateway is not attached to this server",
+            );
+        };
+        let cfg = gateway.config();
+        let mut models = match gateway.list_models().await {
+            Ok(list) => list,
+            Err(_) if !cfg.model.trim().is_empty() => vec![cfg.model.clone()],
+            Err(e) => return gateway_error(StatusCode::BAD_GATEWAY, "api_error", format!("{e:#}")),
+        };
+        if !cfg.model.trim().is_empty() && !models.iter().any(|m| m == &cfg.model) {
+            models.insert(0, cfg.model.clone());
+        }
+        let data: Vec<Value> = models
+            .into_iter()
+            .map(|id| json!({"id": id, "object": "model", "created": 0, "owned_by": "ann-harness"}))
+            .collect();
+        (
+            StatusCode::OK,
+            Json(json!({"object": "list", "data": data})),
+        )
+            .into_response()
+    }
+
+    async fn gateway_chat(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        body: String,
+    ) -> AxumResponse {
+        if let Some(resp) = gateway_guard(&state, &headers) {
+            return resp;
+        }
+        let Some(gateway) = state.server.gateway() else {
+            return gateway_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "server_error",
+                "model gateway is not attached to this server",
+            );
+        };
+        let body: Value = match serde_json::from_str(&body) {
+            Ok(v) => v,
+            Err(e) => {
+                return gateway_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request_error",
+                    format!("invalid JSON body: {e}"),
+                )
+            }
+        };
+        let Some(object) = body.as_object() else {
+            return gateway_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "request body must be a JSON object",
+            );
+        };
+        if object
+            .get("stream")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return gateway_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "stream=true is not supported by this gateway endpoint; send stream=false or omit it",
+            );
+        }
+        let Some(messages) = object.get("messages").and_then(Value::as_array) else {
+            return gateway_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "`messages` must be an array",
+            );
+        };
+        let tools = object.get("tools").and_then(Value::as_array).cloned();
+        let model = object.get("model").and_then(Value::as_str);
+        let temperature = object.get("temperature").and_then(Value::as_f64);
+        let max_tokens = object
+            .get("max_tokens")
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok());
+        let cfg = gateway.config();
+        match gateway
+            .chat(messages.clone(), tools, model, temperature, max_tokens)
+            .await
+        {
+            Ok(resp) => {
+                let effective_model = model
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| (!cfg.model.trim().is_empty()).then(|| cfg.model.clone()))
+                    .unwrap_or_default();
+                let finish_reason = resp
+                    .finish_reason
+                    .clone()
+                    .unwrap_or_else(|| resp.termination.as_str().to_string());
+                let message = if resp.raw_message.is_object() {
+                    resp.raw_message.clone()
+                } else {
+                    json!({"role": "assistant", "content": resp.content.clone().unwrap_or_default()})
+                };
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "id": format!("chatcmpl-{}", uuid::Uuid::new_v4().simple()),
+                        "object": "chat.completion",
+                        "created": chrono::Utc::now().timestamp(),
+                        "model": effective_model,
+                        "choices": [{
+                            "index": 0,
+                            "message": message,
+                            "finish_reason": finish_reason,
+                        }],
+                        "usage": resp.usage,
+                    })),
+                )
+                    .into_response()
+            }
+            Err(e) => gateway_error(StatusCode::BAD_GATEWAY, "api_error", format!("{e:#}")),
+        }
     }
 
     async fn mcp_get() -> AxumResponse {

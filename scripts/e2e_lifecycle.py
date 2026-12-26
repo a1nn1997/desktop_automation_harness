@@ -201,7 +201,7 @@ env = Env(context_window_tokens=8000, context_input_budget_tokens=6000, context_
 dbg = {**os.environ, "RUST_LOG": "debug", "NO_COLOR": "1"}; log = ""; sid = None
 for i in range(12):
     q = env.run(*(["-r", sid] if sid else []), "-p", f"SECRET_TEXT_{i} " + "word " * 300, "--format", "json", env=dbg); log += q.stderr; sid = json.loads(q.stdout)["session_id"]
-env2 = Env(compaction_backend="auto", dsh_package_root="/nonexistent"); s2 = env2.ask("a " * 900)["session_id"]; env2.ask("b " * 900, s2)
+env2 = Env(compaction_backend="auto", node_bridge_root="/nonexistent"); s2 = env2.ask("a " * 900)["session_id"]; env2.ask("b " * 900, s2)
 log += env2.run("-r", s2, input="/compact\n/stats\n/exit\n", env=dbg).stderr
 (env2.file(s2).parent / f".{s2}.json.tmp-999999-0").write_text("{"); log += env2.run("-r", s2, "-p", "x", env=dbg).stderr
 names = ["context_reconciliation_started", "context_reconciliation_completed", "context_compaction_started", "context_compaction_completed",

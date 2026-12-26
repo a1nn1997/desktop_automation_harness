@@ -4,8 +4,8 @@
 //! - a JSON-RPC 2.0 / MCP server (stdio + streamable HTTP) and client
 //! - workspace-sandboxed filesystem and shell tools
 //! - web fetch and web search tools
-//! - DeepSeek Harness integration (chat + tool-calling agent loop)
-//! - Freefall desktop interaction, proxied from Freefall's own MCP server
+//! - universal model gateway (chat + tool-calling agent loop)
+//! - optional desktop-control connectors, including Freefall MCP
 //! - agent orchestration through forked OpenCode subagents
 //! - persistent scheduled tasks
 //! - the `open_code_plan` command with a configurable hotkey
@@ -64,7 +64,7 @@ use crate::skills::SkillRegistry;
 use crate::task_state::{GoalStore, TaskState, TeamTaskBoard};
 use crate::tools::freefall::{FreefallShared, FreefallStatus};
 use crate::tools::fs::Workspace;
-use crate::tools::harness::DeepSeekHarness;
+use crate::tools::harness::ModelGateway;
 use crate::tools::ToolRegistry;
 
 /// Fully wired application state shared by the CLI, MCP transports and UI.
@@ -75,7 +75,7 @@ pub struct AppRuntime {
     pub registry: Arc<ToolRegistry>,
     pub hooks: Arc<crate::hooks::HookManager>,
     pub workspace: Arc<Workspace>,
-    pub harness: Arc<DeepSeekHarness>,
+    pub harness: Arc<ModelGateway>,
     pub agents: Arc<AgentManager>,
     pub scheduler: Arc<Scheduler>,
     pub skills: Arc<SkillRegistry>,
@@ -148,7 +148,7 @@ impl AppRuntime {
             tools::shell::register(&registry, workspace.clone());
         }
 
-        // DeepSeek Harness (chat + agent loop). Resolve the provider up front so
+        // Universal model gateway (chat + agent loop). Resolve the provider up front so
         // banners/doctor show the active model; a missing provider is not fatal.
         let harness = tools::harness::register(&registry, config.harness.clone())?;
         if let Err(err) = harness.ensure_ready().await {
@@ -156,8 +156,8 @@ impl AppRuntime {
         }
         config.harness = harness.config();
 
-        // DeepSeek Harness filesystem and execution tools.
-        tools::fs_dsh::register(&registry, workspace.clone(), data_dir.clone());
+        // Extended filesystem and execution tools.
+        tools::fs_extended::register(&registry, workspace.clone(), data_dir.clone());
         tools::exec_tools::register(&registry, workspace.clone());
 
         // Session task state, goals, team task board and persistent sessions.
@@ -203,7 +203,7 @@ impl AppRuntime {
         let agent_presets = crate::agent_presets::AgentPresetStore::open(&data_dir)?;
         crate::agent_presets::register_tools(&registry, agent_presets.clone());
 
-        // Misc DSH tools: run_code, workflow, ralph, worktrees, lsp, documents,
+        // Misc orchestration tools: run_code, workflow, ralph, worktrees, lsp, documents,
         // subagent control aliases.
         tools::misc::register(
             &registry,
@@ -320,7 +320,8 @@ impl AppRuntime {
         scheduler.set_sessions(sessions.clone(), workspace_root.clone());
         scheduled_tasks::register_tools(&registry, &scheduler);
 
-        let server = McpServer::new(registry.clone(), ServerInfo::default());
+        let server =
+            McpServer::new(registry.clone(), ServerInfo::default()).with_gateway(harness.clone());
 
         Ok(Self {
             config,

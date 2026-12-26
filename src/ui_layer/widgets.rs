@@ -1,4 +1,4 @@
-//! Reusable DSH-styled widgets and the lightweight markdown renderer.
+//! Reusable Harness-styled widgets and the lightweight markdown renderer.
 #![allow(dead_code)]
 
 use eframe::egui::{
@@ -147,7 +147,7 @@ pub fn icon_button(
     resp
 }
 
-/// DSH pill toggle switch.
+/// Harness pill toggle switch.
 pub fn toggle_switch(ui: &mut Ui, t: &Theme, on: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
@@ -266,7 +266,11 @@ pub fn segmented(ui: &mut Ui, t: &Theme, labels: &[&str], selected: usize) -> Op
     for (i, label) in labels.iter().enumerate() {
         let w = widths[i];
         let srect = Rect::from_min_size(pos2(x, rect.top() + 4.0), vec2(w, rect.height() - 8.0));
-        let resp = ui.interact(srect, ui.id().with(("dsh-seg", label, i)), Sense::click());
+        let resp = ui.interact(
+            srect,
+            ui.id().with(("harness-seg", label, i)),
+            Sense::click(),
+        );
         let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
         if i == selected {
             p.rect_filled(srect, CornerRadius::same(9), t.seg_selected);
@@ -525,7 +529,7 @@ fn render_code_block(ui: &mut Ui, t: &Theme, lang: &str, code: &str, id: usize) 
             });
             ui.add_space(2.0);
             ScrollArea::horizontal()
-                .id_salt(("dsh-code", id))
+                .id_salt(("harness-code", id))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     let mut job =

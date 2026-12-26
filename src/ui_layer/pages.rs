@@ -21,7 +21,7 @@ pub(super) fn page_scroll(ui: &mut Ui, t: &Theme, id: &str, add: impl FnOnce(&mu
     let full = ui.max_rect();
     ui.painter().rect_filled(full, 0.0, t.bg);
     ScrollArea::vertical()
-        .id_salt(("dsh-page", id))
+        .id_salt(("harness-page", id))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let avail = ui.available_width();
@@ -288,7 +288,7 @@ impl ToolGroup {
             }
             ToolGroup::Web => matches!(name, "web_search" | "web_fetch"),
             ToolGroup::AgentLoop => {
-                matches!(name, "ralph" | "workflow" | "run_code" | "deepseek_chat")
+                matches!(name, "ralph" | "workflow" | "run_code" | "gateway_chat")
             }
             ToolGroup::Shell => {
                 matches!(
@@ -2136,7 +2136,7 @@ pub fn plans_page(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme)
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ScrollArea::vertical()
-                                    .id_salt("dsh-review-git")
+                                    .id_salt("harness-review-git")
                                     .max_height(150.0)
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
@@ -2564,7 +2564,7 @@ pub fn tools_page(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme)
                 text_field(ui, t, &mut app.tool_search, "Search tools", field_w);
                 ui.add_space(6.0);
                 ScrollArea::vertical()
-                    .id_salt("dsh-tools-list")
+                    .id_salt("harness-tools-list")
                     .max_height(full_h - 50.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -2741,7 +2741,7 @@ pub fn tools_page(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme)
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ScrollArea::vertical()
-                                    .id_salt("dsh-tool-result")
+                                    .id_salt("harness-tool-result")
                                     .max_height(240.0)
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {

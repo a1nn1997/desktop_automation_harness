@@ -1,16 +1,17 @@
-// Versioned local adapter used by Harness's Rust ContextManager to invoke the
-// installed @deepseek-ai/dsh-compaction-basic backend through its public
-// package APIs. Harness retains ownership of sessions, permissions, tool
-// execution, persistence and request validation. This helper only performs one
-// bounded compaction request against a private temporary DSH session store and
-// returns the validated summary metadata to the parent process.
+// Versioned local adapter used by Harness's Rust ContextManager to run the
+// optional Node.js compaction bridge through its public package APIs. The
+// bridge can target any OpenAI-compatible provider; it is not tied to one model
+// vendor. Harness retains ownership of sessions, permissions, tool execution,
+// persistence and request validation. This helper performs one bounded
+// compaction request against a private temporary session store and returns
+// validated summary metadata to the parent process.
 import http from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const PROTOCOL = 'harness-dsh-compaction/v1';
+const PROTOCOL = 'harness-compaction-bridge/v1';
 
 function fail(code, message, actionable, extra = {}) {
   return {
@@ -80,14 +81,14 @@ function statusOf(error) {
   return undefined;
 }
 
-function classifyDshError(error) {
+function classifyBridgeError(error) {
   const chain = collectErrorChain(error);
   const outer = chain[0];
   const outerCode = outer && typeof outer === 'object' && typeof outer.code === 'string' ? outer.code : '';
   const outerMessage = outer && typeof outer === 'object' && typeof outer.message === 'string'
     ? outer.message
     : (typeof outer === 'string' ? outer : String(outer || ''));
-  // Prefer the underlying provider/LLM failure over DSH's manual-compaction
+  // Prefer the underlying provider/LLM failure over the bridge's manual-compaction
   // wrapper ("manual compaction could not produce a smaller summary") so the
   // real endpoint error and code reach Harness unchanged.
   const provider = chain.find((item) =>
@@ -98,12 +99,12 @@ function classifyDshError(error) {
   const status = statusOf(error);
   const causeCode = provider?.code || '';
   const causeMessage = provider?.message || '';
-  const code = provider?.code || outerCode || 'DSH_COMPACTION_FAILED';
+  const code = provider?.code || outerCode || 'BRIDGE_COMPACTION_FAILED';
   const message = provider ? provider.message : renderErrorChain(error);
   const context = provider && outerMessage && provider.message !== outerMessage ? outerMessage : '';
   return {
     code,
-    message: message || outerMessage || 'DSH compaction failed',
+    message: message || outerMessage || 'Compaction bridge failed',
     context,
     cause_code: causeCode,
     cause_message: causeMessage,
@@ -158,9 +159,9 @@ function packageResolver(rootInput) {
     existsSync(join(candidate, 'dsh-session-store', 'package.json'))
   );
   if (!scope) {
-    throw Object.assign(new Error(`installed @deepseek-ai packages were not found under ${raw}`), {
-      code: 'DSH_PACKAGES_NOT_FOUND',
-      actionable: 'Install @deepseek-ai/dsh-compaction-basic (observed v0.3.0-rc.4) and set harness.dsh_package_root or HARNESS_DSH_ROOT to the node_modules/@deepseek-ai directory; or set compaction_backend to "native".',
+    throw Object.assign(new Error(`compaction bridge packages were not found under ${raw}`), {
+      code: 'BRIDGE_PACKAGES_NOT_FOUND',
+      actionable: 'Install @deepseek-ai/dsh-compaction-basic (observed v0.3.0-rc.4) and set harness.node_bridge_root or HARNESS_NODE_BRIDGE_ROOT to the node_modules/@deepseek-ai directory; or set compaction_backend to "native".',
     });
   }
   return scope;
@@ -170,7 +171,7 @@ async function importPkg(scope, name) {
   const entry = join(scope, name, 'lib', 'index.js');
   if (!existsSync(entry)) {
     throw Object.assign(new Error(`package ${name} is missing lib/index.js`), {
-      code: 'DSH_PACKAGE_INCOMPLETE',
+      code: 'BRIDGE_PACKAGE_INCOMPLETE',
       actionable: `Reinstall @deepseek-ai packages under ${scope}.`,
     });
   }
@@ -251,7 +252,7 @@ async function main() {
     return;
   }
 
-  const scope = packageResolver(request.dsh_root);
+  const scope = packageResolver(request.node_bridge_root);
   const [
     { Context },
     LlmRuntime,
@@ -282,14 +283,14 @@ async function main() {
 
   // The provider endpoint and model come exclusively from Harness's configured
   // provider. The helper never selects a cloud fallback or reads ambient keys.
-  const apiKeyRef = 'HARNESS_DSH_PROVIDER_KEY';
+  const apiKeyRef = 'HARNESS_BRIDGE_PROVIDER_KEY';
   const keyVal = process.env[apiKeyRef];
   if (!keyVal) {
     process.stdout.write(JSON.stringify(fail('MISSING_PROVIDER_CREDENTIAL', 'configured provider credential was not supplied to the helper', 'Configure the existing provider API key in Harness (local endpoints receive a placeholder credential).')));
     return;
   }
 
-  const root = mkdtempSync(join(tmpdir(), 'harness-dsh-compact-'));
+  const root = mkdtempSync(join(tmpdir(), 'harness-bridge-compact-'));
   const ctx = new Context();
   let detach = null;
   try {
@@ -351,7 +352,7 @@ async function main() {
 
     // `compactNow` always retains the newest surface node verbatim. Append a
     // tiny boundary node after the supplied messages so every supplied message
-    // is inside DSH's selected compactable range and included in its summary.
+    // is inside the bridge's selected compactable range and included in its summary.
     const boundaryTurn = request.messages.length;
     session.append('turn/start', { turn: boundaryTurn });
     session.append('step/start', { turn: boundaryTurn, step: 0 });
@@ -363,7 +364,7 @@ async function main() {
     session.append('step/end', { turn: boundaryTurn, step: 0 });
     session.append('turn/end', { turn: boundaryTurn, reason: { kind: 'completed' } });
 
-    // DSH's summarizer uses the latest routed request route or AgentOptions.
+    // the bridge's summarizer uses the latest routed request route or AgentOptions.
     // Supplying both keeps the configured Harness model/provider authoritative.
     const agent = {
       session,
@@ -380,8 +381,8 @@ async function main() {
     const result = await ctx.compaction.compactNow(agent, new AbortController().signal);
     const summary = extractSummary(result);
     if (!summary || !summary.trim()) {
-      throw Object.assign(new Error('DSH compaction returned an empty summary'), {
-        code: 'DSH_EMPTY_SUMMARY',
+      throw Object.assign(new Error('Compaction bridge returned an empty summary'), {
+        code: 'BRIDGE_EMPTY_SUMMARY',
         actionable: 'The configured provider returned no summary text. Check the model endpoint or select compaction_backend "native".',
       });
     }
@@ -389,7 +390,7 @@ async function main() {
       protocol: PROTOCOL,
       request_id: currentRequestId,
       ok: true,
-      backend: 'deepseek-harness',
+      backend: 'node-bridge',
       package_version: pkgVersion,
       summary,
       compaction_id: result.compactionId || null,
@@ -410,7 +411,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  const details = classifyDshError(error);
+  const details = classifyBridgeError(error);
   const actionable = error && error.actionable ? error.actionable : actionableFor(details);
   process.stdout.write(JSON.stringify(fail(details.code, details.message, actionable, {
     context: details.context,

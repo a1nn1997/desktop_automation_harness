@@ -1,4 +1,4 @@
-//! RFC 5545 recurrence rules (the DeepSeek Harness `rrule` subset) used by the
+//! RFC 5545 recurrence rules (the Ann Harness `rrule` subset) used by the
 //! scheduler.
 //!
 //! Supported: one `DTSTART` line (UTC `Z` or `TZID=<IANA zone>`) followed by one
@@ -1018,7 +1018,7 @@ mod tests {
 
     #[test]
     fn monthly_last_weekday_with_bysetpos() {
-        // Last weekday of the month (DSH example, in Singapore time).
+        // Last weekday of the month (example, in Singapore time).
         let rule = RRule::parse(
             "DTSTART;TZID=Asia/Singapore:20260901T080000\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
         )

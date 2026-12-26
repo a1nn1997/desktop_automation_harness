@@ -11,7 +11,7 @@ use mcp_ide::chat::{AgentEvent, ChatSession};
 use mcp_ide::context::{self, CompactionBackend, CompactionOptions, ContextManager};
 use mcp_ide::sessions::{SessionStore, TurnFinalize};
 use mcp_ide::tools::fs::Workspace;
-use mcp_ide::tools::harness::{DeepSeekHarness, HarnessConfig};
+use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
 use mcp_ide::tools::ToolRegistry;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -237,7 +237,9 @@ fn count_marker(body: &Value, marker: &str) -> usize {
 }
 
 fn dsh_scope() -> Option<PathBuf> {
-    let candidate = std::env::var("HARNESS_DSH_ROOT").ok().map(PathBuf::from)?;
+    let candidate = std::env::var("HARNESS_NODE_BRIDGE_ROOT")
+        .ok()
+        .map(PathBuf::from)?;
     let scope = if candidate
         .join("dsh-compaction-basic/package.json")
         .is_file()
@@ -408,7 +410,7 @@ async fn chat_session_delivers_queued_message_once_and_releases_on_cancellation(
     let store = SessionStore::open(&dir.path().join("data"), &ws).unwrap();
     let rec = store.create_session(&ws, Some("chat-delivery")).unwrap();
     let sid = rec.id.clone();
-    let harness = DeepSeekHarness::new(harness_cfg(&server.base_url, "fixture")).unwrap();
+    let harness = ModelGateway::new(harness_cfg(&server.base_url, "fixture")).unwrap();
     let registry = ToolRegistry::new();
     let mut chat = ChatSession::new(&ws, &registry.names());
     chat.system_prompt = "system".into();
@@ -552,12 +554,11 @@ async fn read_image_sends_actual_multimodal_payload_to_vision_model_and_explains
         .unwrap();
     std::fs::write(ws.join("pixel.png"), &png).unwrap();
     let registry = ToolRegistry::new();
-    mcp_ide::tools::fs_dsh::register(&registry, Arc::new(workspace), dir.path().join("data"));
+    mcp_ide::tools::fs_extended::register(&registry, Arc::new(workspace), dir.path().join("data"));
     let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
 
     // Vision-capable model receives actual image_url data parts.
-    let vision_harness =
-        DeepSeekHarness::new(harness_cfg(&server.base_url, "vision-test")).unwrap();
+    let vision_harness = ModelGateway::new(harness_cfg(&server.base_url, "vision-test")).unwrap();
     let mut vision_chat = ChatSession::new(&ws, &registry.names());
     vision_chat.system_prompt = "system".into();
     let mut sink = |_ev: AgentEvent| {};
@@ -607,7 +608,7 @@ async fn read_image_sends_actual_multimodal_payload_to_vision_model_and_explains
         .any(|e| e.source == "tool-image"));
 
     // Text-only / unknown model is handled explicitly: no image bytes are sent.
-    let unsupported = DeepSeekHarness::new(harness_cfg(&server.base_url, "deepseek-chat")).unwrap();
+    let unsupported = ModelGateway::new(harness_cfg(&server.base_url, "deepseek-chat")).unwrap();
     let mut text_chat = ChatSession::new(&ws, &registry.names());
     text_chat.system_prompt = "system".into();
     text_chat
@@ -687,8 +688,8 @@ async fn rejected_truncated_image_never_reaches_provider_or_restored_context_and
     let valid_b64 = base64::engine::general_purpose::STANDARD.encode(&valid);
     let workspace = Workspace::new(&ws).unwrap();
     let registry = ToolRegistry::new();
-    mcp_ide::tools::fs_dsh::register(&registry, Arc::new(workspace), dir.path().join("data"));
-    let harness = DeepSeekHarness::new(harness_cfg(&server.base_url, "vision-test")).unwrap();
+    mcp_ide::tools::fs_extended::register(&registry, Arc::new(workspace), dir.path().join("data"));
+    let harness = ModelGateway::new(harness_cfg(&server.base_url, "vision-test")).unwrap();
     let mut chat = ChatSession::new(&ws, &registry.names());
     chat.system_prompt = "system".into();
     let mut sink = |_ev: AgentEvent| {};
@@ -810,7 +811,7 @@ async fn provider_errors_preserve_underlying_detail_and_redact_secrets() {
     .await;
     let mut cfg = harness_cfg(&server.base_url, "fixture");
     cfg.request_timeout_secs = 1;
-    let harness = DeepSeekHarness::new(cfg).unwrap();
+    let harness = ModelGateway::new(cfg).unwrap();
 
     let auth = harness
         .chat(
@@ -887,7 +888,7 @@ async fn provider_errors_preserve_underlying_detail_and_redact_secrets() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     drop(listener);
-    let dead = DeepSeekHarness::new(harness_cfg(&format!("http://{addr}/v1"), "fixture")).unwrap();
+    let dead = ModelGateway::new(harness_cfg(&format!("http://{addr}/v1"), "fixture")).unwrap();
     let conn = dead
         .chat(
             vec![json!({"role":"user","content":"hello"})],
@@ -905,7 +906,7 @@ async fn provider_errors_preserve_underlying_detail_and_redact_secrets() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dsh_compaction_preserves_provider_error_redacts_and_rejects_ineffective_summary() {
     let Some(scope) = dsh_scope() else {
-        eprintln!("skipping real DSH provider-error test: set HARNESS_DSH_ROOT to installed @deepseek-ai packages");
+        eprintln!("skipping real DSH provider-error test: set HARNESS_NODE_BRIDGE_ROOT to installed @deepseek-ai packages");
         return;
     };
     let configured_key = "sk-config-secret-987654";
@@ -947,12 +948,12 @@ async fn dsh_compaction_preserves_provider_error_redacts_and_rejects_ineffective
     };
 
     let mut cfg = harness_cfg(&server.base_url, "fixture");
-    cfg.compaction_backend = Some("deepseek-harness".into());
-    cfg.dsh_package_root = Some(scope.to_string_lossy().to_string());
+    cfg.compaction_backend = Some("node-bridge".into());
+    cfg.node_bridge_root = Some(scope.to_string_lossy().to_string());
     cfg.context_window_tokens = Some(4096);
     cfg.context_input_budget_tokens = Some(1400);
     cfg.context_output_reserve_tokens = Some(128);
-    let harness = DeepSeekHarness::new(cfg.clone()).unwrap();
+    let harness = ModelGateway::new(cfg.clone()).unwrap();
 
     // Authentication/provider error is preserved and redacted; projection and
     // history are unchanged.
@@ -1080,7 +1081,7 @@ fn repeated_compaction_correction_projection_is_model_visible_after_restore() {
         cfg.context_window_tokens = Some(4096);
         cfg.context_input_budget_tokens = Some(2400);
         cfg.context_output_reserve_tokens = Some(128);
-        let harness = DeepSeekHarness::new(cfg.clone()).unwrap();
+        let harness = ModelGateway::new(cfg.clone()).unwrap();
         let mut context = ContextManager {
             requested_backend: CompactionBackend::Native,
             ..Default::default()

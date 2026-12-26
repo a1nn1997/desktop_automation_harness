@@ -17,7 +17,7 @@
         \          |               /
          +------> AppRuntime::build (src/lib.rs)
                      |-- Workspace + ToolRegistry
-                     |-- DeepSeekHarness provider client
+                     |-- ModelGateway provider client
                      |-- HookManager / ApprovalHandler
                      |-- SessionStore / CheckpointStore
                      |-- Plugins/Skills/Connectors/Scheduler/Agents/Stores
@@ -47,7 +47,7 @@
 ```
 UI/CLI input -> ChatSession::send (turn snapshot)
   -> cancellable ChatSession::run_turn
-       -> DeepSeekHarness::chat_stream_cancellable (headers/SSE/body checks)
+       -> ModelGateway::chat_stream_cancellable (headers/SSE/body checks)
        -> tool calls -> ToolRegistry::call
        -> text/tool events -> adapter
   -> completed/max_steps: commit turn + persist messages/usage

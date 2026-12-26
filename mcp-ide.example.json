@@ -16,8 +16,8 @@
   },
   "harness": {
     "api_key": null,
-    "base_url": "https://api.deepseek.com",
-    "model": "deepseek-chat",
+    "base_url": "https://your-provider.example/v1",
+    "model": "your-model-id",
     "request_timeout_secs": 120,
     "max_steps": 16,
     "max_tokens": null,
@@ -49,7 +49,7 @@
   },
   "skills": {
     "custom_dirs": [],
-    "dsh_home": null,
+    "skills_home": null,
     "agents_home": null,
     "bundled_dir": null,
     "catalog_description_max_length": 500

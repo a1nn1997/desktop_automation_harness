@@ -6,7 +6,7 @@ live OpenAI-compatible endpoint, then (1) looks for each planted fact in the
 summary and (2) asks the model questions that only the summary can answer.
 
     python3 scripts/compaction_quality.py --base-url http://127.0.0.1:11434/v1 \
-        --model gemma4:e4b --backend deepseek-harness --dsh-root <.../@deepseek-ai> --runs 3
+        --model gemma4:e4b --backend node-bridge --bridge-root <.../@deepseek-ai> --runs 3
 """
 import argparse, json, re, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +15,7 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument("--bin", default="target/release/harness")
 ap.add_argument("--base-url", required=True); ap.add_argument("--model", required=True)
-ap.add_argument("--backend", default="deepseek-harness"); ap.add_argument("--dsh-root")
+ap.add_argument("--backend", default="node-bridge"); ap.add_argument("--bridge-root", "--dsh-root", dest="bridge_root")
 ap.add_argument("--runs", type=int, default=3); ap.add_argument("--window", type=int, default=4096)
 ap.add_argument("--no-questions", action="store_true")
 o = ap.parse_args(); BIN = str(Path(o.bin).resolve())
@@ -63,7 +63,7 @@ for run in range(o.runs):
     def configure(url, model, window):
         h = dict(base_url=url, model=model, api_key="local", auto_discover_local=False, request_timeout_secs=600,
                  compaction_backend=o.backend, context_window_tokens=window, context_output_reserve_tokens=512)
-        if o.dsh_root: h["dsh_package_root"] = o.dsh_root
+        if o.bridge_root: h["node_bridge_root"] = o.bridge_root
         cfg.write_text(json.dumps(dict(data_dir=str(base / "data"), freefall=dict(enabled=False), harness=h)))
 
     def cli(*a, text=""):

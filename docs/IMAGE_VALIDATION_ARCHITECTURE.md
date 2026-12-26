@@ -115,7 +115,7 @@ automatically.
    `IMAGE_UNSUPPORTED_FORMAT`; all other malformed/CRC/data failures to
    `IMAGE_CORRUPTED`.
 9. **Model capability** — vision-capable models are selected by
-   `DeepSeekHarness::supports_images` (explicit `harness.vision_capable` /
+   `ModelGateway::supports_images` (explicit `harness.vision_capable` /
    `HARNESS_VISION_CAPABLE` or known model families). Tool images for unsupported
    models are dropped with `MODEL_VISION_UNSUPPORTED`; user/attachment image
    parts in request construction are validated then replaced with the explicit

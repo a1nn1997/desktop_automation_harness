@@ -1161,7 +1161,7 @@ fn help_text(app: &IdeApp, topic: &str) -> String {
 fn skills_text(app: &IdeApp) -> String {
     let all = app.runtime.skills.all_summaries();
     if all.is_empty() {
-        return "No skills discovered. Add SKILL.md bundles under .harness/skills, .dsh/skills, .agents/skills or ~/.agents/skills, or create one on the Skills page.".into();
+        return "No skills discovered. Add SKILL.md bundles under .harness/skills or .agents/skills, or create one on the Skills page.".into();
     }
     let mut out = format!("{} skill(s) discovered:\n", all.len());
     for s in all {

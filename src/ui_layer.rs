@@ -1,8 +1,8 @@
 //! Desktop UI (egui/eframe), enabled by default with the `ui` feature.
 //!
-//! Visually mirrors the DeepSeek Harness desktop/web client: a 276px sidebar
+//! Visually uses the native Ann Harness desktop design: a 276px sidebar
 //! with workspaces and sessions, a hero "Into the Unknown" composer, the
-//! chat/trajectory conversation view with an Environment card, and DSH-style
+//! chat/trajectory conversation view with an Environment card, and Harness-style
 //! Plugins, Automation tasks, Code review, Tools, Skills, Subagents and
 //! Settings surfaces — while keeping every Harness capability (streaming
 //! chat, tool calls, Freefall reconnect, plugins, schedules, plans,
@@ -2000,7 +2000,7 @@ impl IdeApp {
         self.status = "Thinking...".into();
 
         // Persist a new session lazily: the draft hero creates the record on
-        // the first message, mirroring DSH's "New Session" behaviour.
+        // the first message, matching "New Session" behaviour.
         if self.session_id.is_empty() {
             match self
                 .runtime
@@ -2787,7 +2787,7 @@ impl IdeApp {
             "ask_user_question",
             "present",
             "exit_plan_mode",
-            "deepseek_agent",
+            "gateway_agent",
             "agent_preset",
             "cowork_manager",
         ] {
@@ -3897,7 +3897,7 @@ impl IdeApp {
         if self.status == self.last_status_seen && self.pending_question.is_some() {
             return;
         }
-        egui::Area::new(egui::Id::new("dsh-toast"))
+        egui::Area::new(egui::Id::new("harness-toast"))
             .order(egui::Order::Tooltip)
             .anchor(egui::Align2::RIGHT_BOTTOM, [-22.0, -178.0])
             .interactable(false)
@@ -3983,7 +3983,7 @@ impl eframe::App for IdeApp {
             });
 
         if !self.sidebar_open {
-            egui::Area::new(egui::Id::new("dsh-expand-sidebar"))
+            egui::Area::new(egui::Id::new("harness-expand-sidebar"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(egui::pos2(8.0, 14.0))
                 .show(ctx, |ui| {
@@ -4623,18 +4623,18 @@ mod git_status_tests {
     }
 
     fn ui_test_dsh_scope() -> Option<std::path::PathBuf> {
-        let candidate = std::env::var("HARNESS_DSH_ROOT")
+        let candidate = std::env::var("HARNESS_NODE_BRIDGE_ROOT")
             .ok()
             .map(std::path::PathBuf::from)?;
         let scope = if candidate
-            .join("dsh-compaction-basic")
+            .join("harness-compaction-basic")
             .join("package.json")
             .is_file()
         {
             candidate
         } else if candidate
             .join("@deepseek-ai")
-            .join("dsh-compaction-basic")
+            .join("harness-compaction-basic")
             .join("package.json")
             .is_file()
         {
@@ -4642,9 +4642,9 @@ mod git_status_tests {
         } else {
             return None;
         };
-        if scope.join("dsh-llm").join("package.json").is_file()
+        if scope.join("harness-llm").join("package.json").is_file()
             && scope
-                .join("dsh-session-store")
+                .join("harness-session-store")
                 .join("package.json")
                 .is_file()
         {
@@ -4740,7 +4740,7 @@ mod git_status_tests {
                         .map(|m| m.get("content").cloned().unwrap_or(Value::Null).to_string())
                         .unwrap_or_default();
                     let reply = if last_user.contains("CONTEXT CHECKPOINT COMPACTION") {
-                        "Summary UI DSH checkpoint: Priority preserved src/ui_context.rs; constraint never delete user data."
+                        "Summary UI Harness checkpoint: Priority preserved src/ui_context.rs; constraint never delete user data."
                     } else {
                         "ui reply"
                     };
@@ -4771,7 +4771,7 @@ mod git_status_tests {
         let ws = dir.path().join("ws");
         std::fs::create_dir_all(&ws).unwrap();
         let Some(scope) = ui_test_dsh_scope() else {
-            eprintln!("skipping UI DSH compaction test: set HARNESS_DSH_ROOT to installed @deepseek-ai packages");
+            eprintln!("skipping UI Compaction bridge test: set HARNESS_NODE_BRIDGE_ROOT to installed @deepseek-ai packages");
             return;
         };
         let mut config = crate::config::Config::default();
@@ -4786,8 +4786,8 @@ mod git_status_tests {
             model: "fake-model".into(),
             api_key: Some("local-test-key".into()),
             auto_discover_local: false,
-            compaction_backend: Some("deepseek-harness".into()),
-            dsh_package_root: Some(scope.to_string_lossy().to_string()),
+            compaction_backend: Some("node-bridge".into()),
+            node_bridge_root: Some(scope.to_string_lossy().to_string()),
             context_window_tokens: Some(8192),
             context_input_budget_tokens: Some(5000),
             context_output_reserve_tokens: Some(128),
@@ -4800,12 +4800,12 @@ mod git_status_tests {
         let record = app
             .runtime
             .sessions
-            .create_session(&ws, Some("ui-dsh-session"))
+            .create_session(&ws, Some("ui-harness-session"))
             .unwrap();
         app.session_id = record.id.clone();
         {
             let mut guard = app.chat.lock().await;
-            guard.system_prompt = "System prompt for UI DSH integration test.".into();
+            guard.system_prompt = "System prompt for UI Harness integration test.".into();
             for i in 0..12u64 {
                 let m = json!({
                     "role": if i % 2 == 0 { "user" } else { "assistant" },
@@ -4822,17 +4822,14 @@ mod git_status_tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
             app.drain_events();
         }
-        assert!(!app.chat_busy, "UI DSH compaction timed out");
+        assert!(!app.chat_busy, "UI Compaction bridge timed out");
         assert!(
-            app.status.contains("via deepseek-harness"),
+            app.status.contains("via node-bridge"),
             "UI status: {}",
             app.status
         );
         let lines = app.context_status_lines();
-        assert!(
-            lines.iter().any(|l| l.contains("deepseek-harness")),
-            "{lines:?}"
-        );
+        assert!(lines.iter().any(|l| l.contains("node-bridge")), "{lines:?}");
         assert!(
             lines.iter().any(|l| l.contains("Last compaction")),
             "{lines:?}"
@@ -4840,7 +4837,7 @@ mod git_status_tests {
         let persisted = app.runtime.sessions.get(&record.id).unwrap();
         assert_eq!(
             persisted.context.last_backend,
-            Some(crate::context::CompactionBackend::DeepSeekHarness)
+            Some(crate::context::CompactionBackend::NodeBridge)
         );
         let compaction = persisted
             .context
@@ -4849,7 +4846,7 @@ mod git_status_tests {
             .expect("compaction record");
         assert_eq!(
             compaction.backend,
-            crate::context::CompactionBackend::DeepSeekHarness
+            crate::context::CompactionBackend::NodeBridge
         );
         assert!(compaction
             .package_version
@@ -4866,7 +4863,7 @@ mod git_status_tests {
         assert!(restored.messages.iter().any(|m| m["content"]
             .as_str()
             .unwrap_or("")
-            .contains("Summary UI DSH checkpoint")));
+            .contains("Summary UI Harness checkpoint")));
         assert!(restored.context.history.len() >= 12);
 
         // UI-08: effective policy drives composer/settings labels and runtime.

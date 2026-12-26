@@ -1,11 +1,10 @@
 //! Interactive terminal shell for the `harness` CLI (the default app experience).
 //!
-//! Plain text goes to the stateful, streaming coding-agent chat (DeepSeek
-//! cloud or a local Ollama/OpenAI-compatible model) with every registered MCP
-//! tool available. Slash commands follow Claude Code and OpenCode conventions
-//! (`/model`, `/compact`, `/context`, `/init`, `/undo`, `/share`, ...), plus
-//! Harness-specific commands for MCP tools, Freefall, skills, plugins, agents
-//! and plans.
+//! Plain text goes to the stateful, streaming coding-agent chat through the
+//! configured OpenAI-compatible provider (hosted or local), with every
+//! registered MCP tool available. Slash commands cover model selection,
+//! context and compaction, sessions, permissions, skills, plugins, agents,
+//! automation and plans.
 
 use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
@@ -34,7 +33,7 @@ Chat & sessions (Claude Code / OpenCode compatible):
   !<shell command>               run a shell command directly in the workspace
   /model [name|default|local]    show or switch the model (e.g. /model qwen3.5:4b)
   /models                        list models available from the active provider
-  /provider [url|local|deepseek] show or change the OpenAI-compatible endpoint
+  /provider [url|local|ollama|openai|deepseek] show or change the OpenAI-compatible endpoint
   /config [get <key>|set <k> <v>] show, inspect or update runtime configuration
   /clear, /new, /reset           start a new conversation
   /compact [instructions]        summarize and compress the conversation history
@@ -1687,7 +1686,7 @@ impl Repl {
         let harness = self.runtime.harness.clone();
         let before_messages = self.session.messages.len();
         // The shared context manager honors the session cancellation flag and
-        // the configured backend; explicit DSH failures are actionable errors and
+        // the configured backend; explicit bridge failures are actionable errors and
         // never silently replaced with an unrelated stdio helper.
         match self
             .session
@@ -3443,7 +3442,7 @@ impl Repl {
                     "not set"
                 }
             );
-            println!("usage: /login <api_key>   (sets the key for this process only; use DEEPSEEK_API_KEY or config for persistence)");
+            println!("usage: /login <api_key>   (sets the key for this process only; use HARNESS_API_KEY or config for persistence)");
             return;
         }
         self.runtime.harness.set_api_key(Some(key));
@@ -3788,7 +3787,7 @@ impl Repl {
             self.runtime.workspace_root.display()
         );
         for d in &descriptors {
-            if d.name == "deepseek_agent" {
+            if d.name == "gateway_agent" {
                 continue;
             }
             let first = d.description.lines().next().unwrap_or("");
@@ -3896,7 +3895,7 @@ impl Repl {
     fn cmd_skills(&self) {
         let summaries = self.runtime.skills.summaries();
         if summaries.is_empty() {
-            println!("No skills discovered. Add SKILL.md bundles under .harness/skills, .dsh/skills, .agents/skills or ~/.agents/skills.");
+            println!("No skills discovered. Add SKILL.md bundles under .harness/skills or .agents/skills.");
         } else {
             println!("{} skills:", summaries.len());
             for s in summaries {

@@ -1,4 +1,4 @@
-//! DeepSeek Harness-compatible execution tools: `bash` with background jobs
+//! Harness execution tools: `bash` with background jobs
 //! (`job_list`, `job_output`, `job_kill`) and persistent terminals
 //! (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_close`,
 //! `terminal_signal`, `terminal_list`).

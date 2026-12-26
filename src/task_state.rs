@@ -1,4 +1,4 @@
-//! Session task state and collaboration tools mirroring DeepSeek Harness:
+//! Session task state and collaboration tools used by Harness:
 //! `todo_write`, `ask_user_question`, `exit_plan_mode`, `present`,
 //! `create_goal` / `get_goal` / `update_goal` and the shared team task board
 //! (`team_task_create` / `team_task_get` / `team_task_list` /

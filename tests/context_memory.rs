@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use mcp_ide::chat::{AgentEvent, ChatSession};
 use mcp_ide::context::{self, CompactionBackend, CompactionOptions, ContextManager};
 use mcp_ide::tools::fs::Workspace;
-use mcp_ide::tools::harness::{DeepSeekHarness, HarnessConfig};
+use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
 use mcp_ide::tools::ToolRegistry;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -273,7 +273,9 @@ async fn start_model(
 }
 
 fn dsh_scope() -> Option<PathBuf> {
-    let candidate = std::env::var("HARNESS_DSH_ROOT").ok().map(PathBuf::from)?;
+    let candidate = std::env::var("HARNESS_NODE_BRIDGE_ROOT")
+        .ok()
+        .map(PathBuf::from)?;
     let scope = if candidate
         .join("dsh-compaction-basic")
         .join("package.json")
@@ -323,7 +325,7 @@ fn write_config(dir: &Path, base_url: &str, backend: &str, dsh_root: Option<&Pat
         "context_output_reserve_tokens": 128
     });
     if let Some(root) = dsh_root {
-        harness["dsh_package_root"] = json!(root.to_string_lossy());
+        harness["node_bridge_root"] = json!(root.to_string_lossy());
     }
     let body = json!({
         "data_dir": dir.join("data"),
@@ -444,7 +446,7 @@ async fn missing_usage_unicode_and_multi_tool_turn_accounting() {
     let ws = Arc::new(Workspace::new(dir.path()).unwrap());
     let registry = ToolRegistry::new();
     mcp_ide::tools::fs::register(&registry, ws.clone());
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url: base_url.clone(),
         model: "fake-model".into(),
         api_key: Some("test".into()),
@@ -483,7 +485,7 @@ async fn missing_usage_unicode_and_multi_tool_turn_accounting() {
     })
     .await;
     std::fs::write(dir.path().join("note.txt"), "hello note\n").unwrap();
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         base_url,
         model: "fake-model".into(),
         api_key: Some("test".into()),
@@ -529,13 +531,13 @@ async fn real_local_dsh_compaction_works_in_cli_and_survives_restart_resume_fork
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws).unwrap();
     let Some(scope) = dsh_scope() else {
-        eprintln!("skipping real DSH compaction test: set HARNESS_DSH_ROOT to installed @deepseek-ai packages");
+        eprintln!("skipping real Compaction bridge test: set HARNESS_NODE_BRIDGE_ROOT to installed @deepseek-ai packages");
         return;
     };
     let cfg = write_config(
         dir.path(),
         &base_url,
-        "deepseek-harness",
+        "node-bridge",
         Some(scope_parent_for_config(&scope)),
     );
     let mut script = String::new();
@@ -558,12 +560,9 @@ async fn real_local_dsh_compaction_works_in_cli_and_survives_restart_resume_fork
         stdout.contains("Compacted conversation:"),
         "missing compact output:\n{stdout}\nstderr: {stderr}"
     );
-    assert!(stdout.contains("via deepseek-harness"), "{stdout}");
-    assert!(stdout.contains("requested deepseek-harness"), "{stdout}");
-    assert!(
-        stdout.contains("backend        : deepseek-harness"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("via node-bridge"), "{stdout}");
+    assert!(stdout.contains("requested node-bridge"), "{stdout}");
+    assert!(stdout.contains("backend        : node-bridge"), "{stdout}");
     assert!(stdout.contains("last compact"), "{stdout}");
     assert!(stdout.contains("source range"), "{stdout}");
     assert!(
@@ -584,15 +583,15 @@ async fn real_local_dsh_compaction_works_in_cli_and_survives_restart_resume_fork
     let record: Value =
         serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap();
     let context_state = &record["context"];
-    assert_eq!(context_state["last_backend"], "deepseek-harness");
+    assert_eq!(context_state["last_backend"], "node-bridge");
     let compactions = context_state["compactions"].as_array().unwrap();
     assert!(
         !compactions.is_empty(),
-        "expected at least one real DSH compaction"
+        "expected at least one real Compaction bridge"
     );
     for compaction in compactions {
-        assert_eq!(compaction["backend"], "deepseek-harness");
-        assert_eq!(compaction["requested_backend"], "deepseek-harness");
+        assert_eq!(compaction["backend"], "node-bridge");
+        assert_eq!(compaction["requested_backend"], "node-bridge");
         assert!(compaction["package_version"]
             .as_str()
             .unwrap()
@@ -606,7 +605,7 @@ async fn real_local_dsh_compaction_works_in_cli_and_survives_restart_resume_fork
             .contains("CRITICAL-DSH-ALPHA"));
     }
     let last = compactions.last().unwrap();
-    assert_eq!(last["backend"], "deepseek-harness");
+    assert_eq!(last["backend"], "node-bridge");
     assert_eq!(
         context_state["history"].as_array().unwrap().len(),
         20,
@@ -614,7 +613,7 @@ async fn real_local_dsh_compaction_works_in_cli_and_survives_restart_resume_fork
     );
     assert!(context_state["projection"].as_array().unwrap().len() < 20);
     assert_eq!(context_state["projection_version"], compactions.len(), "version={} pruned_messages={} pruned_tools={} history_trimmed={} compactions={} projection_len={} stdout=\n{stdout}", context_state["projection_version"], context_state["pruned_messages"], context_state["pruned_tools"], context_state["history_trimmed"], compactions.len(), context_state["projection"].as_array().unwrap().len());
-    assert_eq!(context_state["last_backend"], "deepseek-harness");
+    assert_eq!(context_state["last_backend"], "node-bridge");
 
     // Restart/resume: CLI `/context` restores the persisted backend, range and
     // compaction details without invoking another summary request.
@@ -631,12 +630,9 @@ async fn real_local_dsh_compaction_works_in_cli_and_survives_restart_resume_fork
         stdout.contains("Resumed session dsh-cli-session"),
         "{stdout}"
     );
-    assert!(
-        stdout.contains("backend        : deepseek-harness"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("backend        : node-bridge"), "{stdout}");
     assert!(stdout.contains("last compact"), "{stdout}");
-    assert!(stdout.contains("deepseek-harness"), "{stdout}");
+    assert!(stdout.contains("node-bridge"), "{stdout}");
     assert_eq!(requests.lock().unwrap().len(), count_before);
 
     // Fork copies committed history/projection metadata into a new session.
@@ -647,7 +643,7 @@ async fn real_local_dsh_compaction_works_in_cli_and_survives_restart_resume_fork
         .unwrap();
     assert_eq!(
         fork.context.last_backend,
-        Some(CompactionBackend::DeepSeekHarness)
+        Some(CompactionBackend::NodeBridge)
     );
     assert_eq!(fork.context.history.len(), source.context.history.len());
     assert_eq!(
@@ -675,13 +671,13 @@ async fn real_local_dsh_failure_modes_are_actionable_and_auto_labels_fallback() 
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws).unwrap();
     let missing = dir.path().join("missing-dsh-root");
-    let cfg_dsh = write_config(dir.path(), &base_url, "deepseek-harness", Some(&missing));
+    let cfg_dsh = write_config(dir.path(), &base_url, "node-bridge", Some(&missing));
     let script = "Priority CRITICAL-FALLBACK: must never delete data. Long message for context pressure in explicit DSH failure mode.\nsecond prompt with more detail for context budget and compaction path.\n/compact\n/context\n/quit\n";
     let (out, stdout, stderr) =
         run_harness(&cfg_dsh, &ws, &["--session-id", "dsh-fail"], Some(script)).await;
     assert!(out.status.success(), "stderr: {stderr}\nstdout: {stdout}");
     assert!(
-        stdout.contains("Compaction failed: DSH compaction backend unavailable"),
+        stdout.contains("Compaction failed: Compaction bridge backend unavailable"),
         "{stdout}"
     );
     assert!(
@@ -699,7 +695,7 @@ async fn real_local_dsh_failure_modes_are_actionable_and_auto_labels_fallback() 
     assert!(record["context"]["last_error"]
         .as_str()
         .unwrap()
-        .contains("DSH compaction backend unavailable"));
+        .contains("Compaction bridge backend unavailable"));
 
     // Auto mode falls back to native with an explicit labeled reason.
     let cfg_auto = write_config(dir.path(), &base_url, "auto", Some(&missing));
@@ -736,7 +732,7 @@ async fn cancellation_during_dsh_summarization_is_effective_and_preserves_projec
     })
     .await;
     let Some(scope) = dsh_scope() else {
-        eprintln!("skipping real DSH cancellation test: set HARNESS_DSH_ROOT to installed @deepseek-ai packages");
+        eprintln!("skipping real DSH cancellation test: set HARNESS_NODE_BRIDGE_ROOT to installed @deepseek-ai packages");
         return;
     };
     let mut cfg = HarnessConfig {
@@ -744,14 +740,14 @@ async fn cancellation_during_dsh_summarization_is_effective_and_preserves_projec
         model: "fake-model".into(),
         api_key: Some("test-key".into()),
         auto_discover_local: false,
-        compaction_backend: Some("deepseek-harness".into()),
-        dsh_package_root: Some(scope.to_string_lossy().to_string()),
+        compaction_backend: Some("node-bridge".into()),
+        node_bridge_root: Some(scope.to_string_lossy().to_string()),
         context_input_budget_tokens: Some(1200),
         context_output_reserve_tokens: Some(128),
         ..Default::default()
     };
     cfg.context_window_tokens = Some(4096);
-    let harness = DeepSeekHarness::new(cfg.clone()).unwrap();
+    let harness = ModelGateway::new(cfg.clone()).unwrap();
     let mut context = ContextManager::default();
     let mut messages = Vec::new();
     for i in 0..12u64 {
@@ -805,7 +801,7 @@ async fn mem_equal_long_session_memory_comparison_native_and_dsh() {
     })
     .await;
     let Some(scope) = dsh_scope() else {
-        eprintln!("skipping real DSH memory comparison test: set HARNESS_DSH_ROOT to installed @deepseek-ai packages");
+        eprintln!("skipping real DSH memory comparison test: set HARNESS_NODE_BRIDGE_ROOT to installed @deepseek-ai packages");
         return;
     };
     let mut native_cfg = HarnessConfig {
@@ -820,16 +816,16 @@ async fn mem_equal_long_session_memory_comparison_native_and_dsh() {
     };
     native_cfg.context_window_tokens = Some(12_000);
     let mut dsh_cfg = native_cfg.clone();
-    dsh_cfg.compaction_backend = Some("deepseek-harness".into());
-    dsh_cfg.dsh_package_root = Some(scope.to_string_lossy().to_string());
-    let native_harness = DeepSeekHarness::new(native_cfg.clone()).unwrap();
-    let dsh_harness = DeepSeekHarness::new(dsh_cfg.clone()).unwrap();
+    dsh_cfg.compaction_backend = Some("node-bridge".into());
+    dsh_cfg.node_bridge_root = Some(scope.to_string_lossy().to_string());
+    let native_harness = ModelGateway::new(native_cfg.clone()).unwrap();
+    let dsh_harness = ModelGateway::new(dsh_cfg.clone()).unwrap();
     let mut native_context = ContextManager {
         requested_backend: CompactionBackend::Native,
         ..Default::default()
     };
     let mut dsh_context = ContextManager {
-        requested_backend: CompactionBackend::DeepSeekHarness,
+        requested_backend: CompactionBackend::NodeBridge,
         ..Default::default()
     };
     let mut native_messages = Vec::new();
@@ -893,9 +889,9 @@ async fn mem_equal_long_session_memory_comparison_native_and_dsh() {
             )
             .await
             .unwrap()
-            .expect("DSH compaction");
+            .expect("Compaction bridge");
             dsh_rounds += 1;
-            assert_eq!(dsh.record.backend, CompactionBackend::DeepSeekHarness);
+            assert_eq!(dsh.record.backend, CompactionBackend::NodeBridge);
             assert_eq!(dsh.record.source_range.start, 1);
             assert_eq!(dsh_context.history.len(), ((turn + 1) * 2) as usize);
             assert!(dsh_messages[0]["content"]

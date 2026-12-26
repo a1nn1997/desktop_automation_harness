@@ -1,4 +1,4 @@
-//! DSH Settings modal: centered sheet with left navigation (General, Models,
+//! Harness Settings modal: centered sheet with left navigation (General, Models,
 //! Agent presets, Remote connection) and grouped setting cards.
 
 use eframe::egui::{
@@ -18,7 +18,7 @@ pub fn settings_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
 
     // ---- Backdrop ------------------------------------------------------------
     let mut dismiss = false;
-    egui::Area::new(Id::new("dsh-settings-backdrop"))
+    egui::Area::new(Id::new("harness-settings-backdrop"))
         .order(egui::Order::Foreground)
         .fixed_pos(Pos2::ZERO)
         .show(ctx, |ui| {
@@ -36,7 +36,7 @@ pub fn settings_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
         screen.center().y - modal_h / 2.0,
     );
 
-    egui::Area::new(Id::new("dsh-settings-modal"))
+    egui::Area::new(Id::new("harness-settings-modal"))
         .order(egui::Order::Foreground)
         .fixed_pos(origin)
         .show(ctx, |ui| {
@@ -68,7 +68,11 @@ pub fn settings_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                         vec2(30.0, 30.0),
                     );
                     let close_resp = ui
-                        .interact(close_rect, Id::new("dsh-settings-close"), Sense::click())
+                        .interact(
+                            close_rect,
+                            Id::new("harness-settings-close"),
+                            Sense::click(),
+                        )
                         .on_hover_cursor(CursorIcon::PointingHand);
                     if close_resp.hovered() {
                         ui.painter()
@@ -105,7 +109,7 @@ pub fn settings_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                             vec2(nav_w - 20.0, 36.0),
                         );
                         let resp = ui
-                            .interact(r, Id::new(("dsh-set-tab", *label)), Sense::click())
+                            .interact(r, Id::new(("harness-set-tab", *label)), Sense::click())
                             .on_hover_cursor(CursorIcon::PointingHand);
                         let selected = app.settings_tab == *tab;
                         if selected {
@@ -162,7 +166,7 @@ pub fn settings_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                             .layout(Layout::top_down(Align::Min)),
                         |ui| {
                             ScrollArea::vertical()
-                                .id_salt("dsh-settings-scroll")
+                                .id_salt("harness-settings-scroll")
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
                                     ui.set_width(content.width());
@@ -656,7 +660,7 @@ fn models_tab(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme) {
     setting_card(ui, t, "Provider & endpoint", |ui| {
         ui.add_space(6.0);
         ui.label(
-            RichText::new("OpenAI-compatible endpoint (DeepSeek cloud, Ollama or another local server). Applying saves the config file and refreshes available models.")
+            RichText::new("OpenAI-compatible endpoint for any hosted provider, gateway, or local model server. Applying saves the config file and refreshes available models.")
                 .font(font_regular(11.5))
                 .color(t.text3),
         );
@@ -765,7 +769,7 @@ fn models_tab(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme) {
                 ui,
                 t,
                 &mut app.settings_new_model,
-                "Add a model id (e.g. qwen3.5:4b or deepseek-chat)",
+                "Add a model id (e.g. qwen3.5:4b or gpt-4o-mini)",
                 360.0,
             );
             ui.add_space(6.0);

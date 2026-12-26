@@ -21,19 +21,19 @@ cargo build --release
 ## 2. Local standalone deployment (verified mode)
 
 1. Run candidate directly: `target/release/harness --config <config.json> --workspace <dir>` or `harness-ui`.
-2. Configure provider: default probes local Ollama at `127.0.0.1:11434/11435/11436` (`/v1`) when no key; set `DEEPSEEK_API_KEY` or config `harness.base_url`/`model` for other OpenAI-compatible endpoints.
+2. Configure provider: set `HARNESS_BASE_URL`, `HARNESS_API_KEY` and `HARNESS_MODEL` for any OpenAI-compatible endpoint, or config `harness.base_url`/`model`. With no endpoint configured, Harness probes local Ollama at `127.0.0.1:11434/11435/11436` (`/v1`).
 3. Data directory defaults under config; stores sessions, checkpoints, audit, hooks trust, plugin/etc. state. Back up `<data_dir>` as needed; checkpoints are bounded and not full-volume backups.
 4. Desktop launcher: existing installation used `scripts/install.sh`/`harness install`; only run after release approval and backup.
 
 ## 3. Enterprise self-hosted (partial foundation)
 
-- HTTP MCP: `harness serve-http --addr 127.0.0.1:8788`; configure `http_token` / token field to require `Authorization: Bearer`. Bind to localhost/TLS reverse proxy; native server does not terminate TLS itself.
+- HTTP server: `harness serve-http --addr 127.0.0.1:8788`; exposes MCP at `POST /mcp`, health at `GET /health`, and the universal gateway at `GET /v1/models` and `POST /v1/chat/completions` (non-streaming). Configure `http_token` / `MCP_IDE_HTTP_TOKEN` to require `Authorization: Bearer`. Bind to localhost or place behind a TLS reverse proxy; the native server does not terminate TLS itself and refuses non-loopback binding without a token.
 - Run one Harness process per workspace/data dir; cross-process concurrent writes to the same JSON data dir are not coordinated by file locks yet.
 - SSO/SCIM/RBAC/tenancy/central audit export are **not implemented** in this candidate; do not position as compliance-certified enterprise deployment without additional services.
 
 ## 4. Hybrid / cloud provider deployment
 
-- Point to an OpenAI-compatible endpoint via config/env; keys stay in config/process memory and are redacted in config output.
+- Point to any OpenAI-compatible endpoint via config/env; keys stay in config/process memory and are redacted in config output. Provider isolation keeps credentials per origin when switching providers.
 - Data residency/cost routing/canary evaluation are future model-gateway features; currently one active endpoint/model per invocation.
 
 ## 5. Air-gapped deployment

@@ -343,7 +343,7 @@ pub(crate) fn doctor_value(runtime: &AppRuntime) -> Value {
         "data_dir": runtime.data_dir,
         "tools": runtime.registry.len(),
         "shell_enabled": cfg.shell_enabled,
-        "deepseek": {
+        "gateway": {
             "api_key_set": runtime.harness.api_key().is_some(),
             "base_url": runtime.harness.config().base_url,
             "model": runtime.harness.config().model,
@@ -397,13 +397,13 @@ fn print_doctor(runtime: &AppRuntime, report: &Value) {
     );
     println!(
         "  model             {} ({})",
-        report["deepseek"]["model"].as_str().unwrap_or("?"),
-        report["deepseek"]["provider"].as_str().unwrap_or("?")
+        report["gateway"]["model"].as_str().unwrap_or("?"),
+        report["gateway"]["provider"].as_str().unwrap_or("?")
     );
     println!(
-        "  deepseek api key  {}   endpoint: {}",
-        check(report["deepseek"]["api_key_set"].as_bool().unwrap_or(false)),
-        report["deepseek"]["base_url"].as_str().unwrap_or("?")
+        "  gateway api key   {}   endpoint: {}",
+        check(report["gateway"]["api_key_set"].as_bool().unwrap_or(false)),
+        report["gateway"]["base_url"].as_str().unwrap_or("?")
     );
     println!(
         "  agent program     {} ({})",

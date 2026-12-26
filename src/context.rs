@@ -3,10 +3,10 @@
 //! Harness owns the recoverable, ordered committed history, while the model
 //! receives a bounded projection derived from that history. Compaction records
 //! source ranges, a monotonic projection version, the summary, the configured
-//! model/provider and reported or estimated usage. The optional DSH backend is
-//! invoked through the public `@deepseek-ai` package APIs in a private helper
-//! process; it only computes a summary. Harness still performs all model
-//! requests, tool execution, permissions, session persistence and validation.
+//! model/provider and reported or estimated usage. The optional Node.js bridge
+//! backend is invoked through a private helper process and only computes a
+//! summary. Harness still performs all model requests, tool execution,
+//! permissions, session persistence and validation.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -23,10 +23,10 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::chat::SessionUsage;
-use crate::tools::harness::{DeepSeekHarness, HarnessConfig};
+use crate::tools::harness::{HarnessConfig, ModelGateway};
 
-pub const DSH_HELPER_PROTOCOL: &str = "harness-dsh-compaction/v1";
-pub const DSH_HELPER_SOURCE: &str = include_str!("../scripts/dsh_compaction_helper.mjs");
+pub const BRIDGE_HELPER_PROTOCOL: &str = "harness-compaction-bridge/v1";
+pub const BRIDGE_HELPER_SOURCE: &str = include_str!("../scripts/compaction_bridge.mjs");
 const DEFAULT_INPUT_BUDGET_TOKENS: usize = 128_000;
 const DEFAULT_OUTPUT_RESERVE_TOKENS: usize = 4_096;
 const DEFAULT_THRESHOLD_RATIO: f64 = 0.80;
@@ -35,8 +35,9 @@ const CHECKPOINT_PREAMBLE: &str = "This is an automatically generated checkpoint
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum CompactionBackend {
-    #[serde(rename = "deepseek-harness")]
-    DeepSeekHarness,
+    /// Optional Node.js compaction bridge (legacy config name `deepseek-harness`).
+    #[serde(rename = "node-bridge", alias = "deepseek-harness", alias = "dsh")]
+    NodeBridge,
     #[serde(rename = "native")]
     Native,
     #[serde(rename = "auto")]
@@ -47,18 +48,19 @@ pub enum CompactionBackend {
 impl CompactionBackend {
     pub fn parse(raw: &str) -> Result<Self> {
         match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
-            "deepseek-harness" | "dsh" | "deepseek" | "harness" => Ok(Self::DeepSeekHarness),
+            "node-bridge" | "node" | "bridge" | "deepseek-harness" | "dsh" | "deepseek"
+            | "harness" => Ok(Self::NodeBridge),
             "native" | "rust" => Ok(Self::Native),
             "auto" | "" => Ok(Self::Auto),
             other => {
-                bail!("unknown compaction backend `{other}` (use deepseek-harness, native or auto)")
+                bail!("unknown compaction backend `{other}` (use node-bridge, native or auto)")
             }
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::DeepSeekHarness => "deepseek-harness",
+            Self::NodeBridge => "node-bridge",
             Self::Native => "native",
             Self::Auto => "auto",
         }
@@ -969,7 +971,7 @@ impl ContextStatus {
             Some(actual) => actual.as_str().to_string(),
             None => match self.requested_backend {
                 CompactionBackend::Auto => {
-                    "auto (no compaction yet; DSH preferred, native fallback)".into()
+                    "auto (no compaction yet; bridge bridge preferred, native fallback)".into()
                 }
                 other => format!("{} (no compaction yet)", other.as_str()),
             },
@@ -1063,7 +1065,7 @@ pub struct CompactionOptions {
     pub instructions: Option<String>,
     pub cancel: Arc<AtomicBool>,
     pub request_id: String,
-    pub dsh_root_override: Option<PathBuf>,
+    pub bridge_root_override: Option<PathBuf>,
 }
 
 impl Default for CompactionOptions {
@@ -1072,7 +1074,7 @@ impl Default for CompactionOptions {
             instructions: None,
             cancel: Arc::new(AtomicBool::new(false)),
             request_id: format!("ctx-{}", uuid::Uuid::new_v4().simple()),
-            dsh_root_override: None,
+            bridge_root_override: None,
         }
     }
 }
@@ -1127,7 +1129,7 @@ fn node_available(node: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn find_dsh_scope(root: &Path) -> Option<PathBuf> {
+fn find_bridge_scope(root: &Path) -> Option<PathBuf> {
     let candidates = [
         root.to_path_buf(),
         root.join("@deepseek-ai"),
@@ -1154,9 +1156,9 @@ fn find_dsh_scope(root: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Discover the installed public DSH package scope from config, explicit env
+/// Discover the installed public bridge package scope from config, explicit env
 /// variables, or node_modules directories near the workspace/current directory.
-pub fn discover_dsh_root(cfg: &HarnessConfig, override_root: Option<&Path>) -> Option<PathBuf> {
+pub fn discover_bridge_root(cfg: &HarnessConfig, override_root: Option<&Path>) -> Option<PathBuf> {
     let mut tried: Vec<PathBuf> = Vec::new();
     let mut push = |p: PathBuf| {
         if !tried.iter().any(|x| x == &p) {
@@ -1164,7 +1166,7 @@ pub fn discover_dsh_root(cfg: &HarnessConfig, override_root: Option<&Path>) -> O
         }
     };
     if let Some(p) = cfg
-        .dsh_package_root
+        .node_bridge_root
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -1175,9 +1177,9 @@ pub fn discover_dsh_root(cfg: &HarnessConfig, override_root: Option<&Path>) -> O
         push(p.to_path_buf());
     }
     for key in [
-        "HARNESS_DSH_ROOT",
-        "DSH_PACKAGE_ROOT",
-        "HARNESS_DSH_PACKAGE_ROOT",
+        "HARNESS_NODE_BRIDGE_ROOT",
+        "bridge_PACKAGE_ROOT",
+        "HARNESS_bridge_PACKAGE_ROOT",
     ] {
         if let Ok(v) = std::env::var(key) {
             if !v.trim().is_empty() {
@@ -1205,26 +1207,26 @@ pub fn discover_dsh_root(cfg: &HarnessConfig, override_root: Option<&Path>) -> O
     }
     tried
         .into_iter()
-        .find_map(|candidate| find_dsh_scope(&candidate))
+        .find_map(|candidate| find_bridge_scope(&candidate))
 }
 
-fn dsh_root_unavailable_reason(cfg: &HarnessConfig, override_root: Option<&Path>) -> String {
+fn bridge_root_unavailable_reason(cfg: &HarnessConfig, override_root: Option<&Path>) -> String {
     let configured = cfg
-        .dsh_package_root
+        .node_bridge_root
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| format!("harness.dsh_package_root=`{s}`"))
+        .map(|s| format!("harness.node_bridge_root=`{s}`"))
         .or_else(|| override_root.map(|p| format!("override root `{}`", p.display())))
         .unwrap_or_else(|| "no configured replacement path".into());
     format!(
-        "DSH compaction backend unavailable: installed @deepseek-ai packages (dsh-compaction-basic, dsh-llm, dsh-llm-pi-ai, dsh-session-store, dsh-session-persistence-jsonl, dsh-session-data-persisted) were not found ({configured}). Set harness.dsh_package_root or HARNESS_DSH_ROOT to node_modules/@deepseek-ai, install all packages, or select compaction_backend \"native\" / \"auto\"."
+        "Compaction bridge backend unavailable: installed @deepseek-ai packages (dsh-compaction-basic, dsh-llm, dsh-llm-pi-ai, dsh-session-store, dsh-session-persistence-jsonl, dsh-session-data-persisted) were not found ({configured}). Set harness.node_bridge_root or HARNESS_NODE_BRIDGE_ROOT to node_modules/@deepseek-ai, install all packages, or select compaction_backend \"native\" / \"auto\"."
     )
 }
 
-fn dsh_root_unavailable_brief(cfg: &HarnessConfig, override_root: Option<&Path>) -> String {
+fn bridge_root_unavailable_brief(cfg: &HarnessConfig, override_root: Option<&Path>) -> String {
     let configured = cfg
-        .dsh_package_root
+        .node_bridge_root
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -1232,7 +1234,7 @@ fn dsh_root_unavailable_brief(cfg: &HarnessConfig, override_root: Option<&Path>)
         .or_else(|| override_root.map(|p| format!("override root `{}`", p.display())))
         .unwrap_or_else(|| "no config/env root".into());
     format!(
-        "installed @deepseek-ai packages not found ({configured}); set harness.dsh_package_root or HARNESS_DSH_ROOT"
+        "installed @deepseek-ai packages not found ({configured}); set harness.node_bridge_root or HARNESS_NODE_BRIDGE_ROOT"
     )
 }
 
@@ -2264,7 +2266,7 @@ fn choose_compaction_split(messages: &[Value], retain_budget_tokens: usize) -> u
     {
         split += next;
     }
-    // Ensure at least two messages are compacted for DSH's manual range, while
+    // Ensure at least two messages are compacted for the bridge's manual range, while
     // retaining a recent tail when the projection is large enough.
     if split < 2 && len >= 2 {
         2
@@ -2484,7 +2486,7 @@ struct ScratchDir(PathBuf);
 impl ScratchDir {
     fn create() -> std::io::Result<Self> {
         let path =
-            std::env::temp_dir().join(format!("harness-dsh-{}", uuid::Uuid::new_v4().simple()));
+            std::env::temp_dir().join(format!("harness-bridge-{}", uuid::Uuid::new_v4().simple()));
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -2499,14 +2501,14 @@ impl Drop for ScratchDir {
     }
 }
 
-async fn run_dsh_helper(
+async fn run_bridge_helper(
     cfg: &HarnessConfig,
     scope: &Path,
     model: &str,
     messages: &[(ProjectionSpan, Value)],
     capacity: &ContextCapacity,
     options: &CompactionOptions,
-) -> std::result::Result<DshHelperResponse, CompactionFailure> {
+) -> std::result::Result<BridgeHelperResponse, CompactionFailure> {
     ensure_not_cancelled(&options.cancel)?;
     let node = std::env::var("HARNESS_NODE_BIN")
         .ok()
@@ -2517,7 +2519,7 @@ async fn run_dsh_helper(
         return Err(CompactionFailure {
             cancelled: false,
             message: format!(
-                "DSH compaction backend unavailable: Node.js executable `{node}` was not found. Install Node.js or select compaction_backend \"native\" / \"auto\"."
+                "Compaction bridge backend unavailable: Node.js executable `{node}` was not found. Install Node.js or select compaction_backend \"native\" / \"auto\"."
             ),
         });
     }
@@ -2574,9 +2576,9 @@ async fn run_dsh_helper(
     }
     sensitive_values.clear();
     let request = json!({
-        "protocol": DSH_HELPER_PROTOCOL,
+        "protocol": BRIDGE_HELPER_PROTOCOL,
         "request_id": request_id,
-        "dsh_root": scope,
+        "node_bridge_root": scope,
         "model": model,
         "base_url": cfg.base_url,
         "context_window_tokens": window,
@@ -2588,18 +2590,18 @@ async fn run_dsh_helper(
     });
     let body = serde_json::to_vec(&request).map_err(|e| CompactionFailure {
         cancelled: false,
-        message: format!("could not encode DSH compaction request: {e}"),
+        message: format!("could not encode Compaction bridge request: {e}"),
     })?;
     // The helper keeps its scratch session here. Owning the directory on this
     // side removes it even when the helper is killed on cancellation/timeout.
     let scratch = ScratchDir::create().map_err(|e| CompactionFailure {
         cancelled: false,
-        message: format!("could not create a private directory for the DSH helper: {e}"),
+        message: format!("could not create a private directory for the bridge helper: {e}"),
     })?;
     let mut cmd = Command::new(&node);
     cmd.arg("--input-type=module")
         .arg("-e")
-        .arg(DSH_HELPER_SOURCE)
+        .arg(BRIDGE_HELPER_SOURCE)
         // Clear ambient environment and pass only the configured provider
         // credential and the minimal PATH needed to run Node.
         .env_clear()
@@ -2609,7 +2611,7 @@ async fn run_dsh_helper(
         )
         .env("TMPDIR", &scratch.0)
         .env(
-            "HARNESS_DSH_PROVIDER_KEY",
+            "HARNESS_BRIDGE_PROVIDER_KEY",
             crate::tools::harness::is_local_url(&cfg.base_url)
                 .then(|| cfg.api_key.clone().unwrap_or_else(|| "local-no-key".into()))
                 .or_else(|| cfg.api_key.clone())
@@ -2622,13 +2624,13 @@ async fn run_dsh_helper(
     let _active = crate::metrics::HelperGuard::new();
     let mut child = cmd.spawn().map_err(|e| CompactionFailure {
         cancelled: false,
-        message: format!("could not start DSH compaction helper with `{node}`: {e}"),
+        message: format!("could not start Compaction bridge helper with `{node}`: {e}"),
     })?;
     if let Some(mut stdin) = child.stdin.take() {
         if let Err(e) = stdin.write_all(&body).await {
             return Err(CompactionFailure {
                 cancelled: false,
-                message: format!("could not send compaction request to DSH helper: {e}"),
+                message: format!("could not send compaction request to bridge helper: {e}"),
             });
         }
     }
@@ -2654,7 +2656,7 @@ async fn run_dsh_helper(
             Err(e) => return Err(CompactionFailure {
                 cancelled: false,
                 message: format!(
-                    "DSH compaction failed [{}]: helper failed: {}; summary was not applied",
+                    "Compaction bridge failed [{}]: helper failed: {}; summary was not applied",
                     crate::tools::harness::ProviderErrorKind::Connection.as_str(),
                     crate::tools::harness::sanitize_provider_text(&format!("{e}"), &sensitive)
                 ),
@@ -2664,7 +2666,7 @@ async fn run_dsh_helper(
             return Err(CompactionFailure {
                 cancelled: false,
                 message: format!(
-                    "DSH compaction failed [{}]: helper timed out after {}s; summary was not applied",
+                    "Compaction bridge failed [{}]: helper timed out after {}s; summary was not applied",
                     crate::tools::harness::ProviderErrorKind::Timeout.as_str(),
                     timeout.as_secs()
                 ),
@@ -2676,7 +2678,7 @@ async fn run_dsh_helper(
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let parsed: DshHelperResponse = serde_json::from_str(stdout.trim()).map_err(|e| {
+    let parsed: BridgeHelperResponse = serde_json::from_str(stdout.trim()).map_err(|e| {
         let stderr_clean = crate::tools::harness::sanitize_provider_text(stderr.trim(), &sensitive);
         let detail = crate::tools::truncate_chars(&stderr_clean, 400);
         let raw_hint = format!("{} {}", stderr.trim(), stdout.trim());
@@ -2684,22 +2686,22 @@ async fn run_dsh_helper(
         CompactionFailure {
             cancelled: false,
             message: if detail.is_empty() {
-                format!("DSH compaction failed [{}]: helper returned invalid JSON: {e}", kind.as_str())
+                format!("Compaction bridge failed [{}]: helper returned invalid JSON: {e}", kind.as_str())
             } else {
                 format!(
-                    "DSH compaction failed [{}]: helper returned invalid JSON: {e} (stderr: {detail})",
+                    "Compaction bridge failed [{}]: helper returned invalid JSON: {e} (stderr: {detail})",
                     kind.as_str()
                 )
             },
         }
     })?;
-    if parsed.protocol != DSH_HELPER_PROTOCOL
+    if parsed.protocol != BRIDGE_HELPER_PROTOCOL
         || parsed.request_id.as_deref() != Some(request_id.as_str())
     {
         return Err(CompactionFailure {
             cancelled: false,
             message:
-                "DSH compaction helper response protocol/request_id mismatch; summary rejected"
+                "Compaction bridge helper response protocol/request_id mismatch; summary rejected"
                     .into(),
         });
     }
@@ -2737,7 +2739,7 @@ async fn run_dsh_helper(
             .as_deref()
             .map(str::trim)
             .filter(|m| !m.is_empty());
-        // If the helper returned DSH's generic wrapper as message but also
+        // If the helper returned the bridge's generic wrapper as message but also
         // supplied an underlying cause message, preserve the underlying error.
         let detail_raw = if matches!(
             err.code.as_str(),
@@ -2756,7 +2758,7 @@ async fn run_dsh_helper(
             cause.unwrap_or("unknown error")
         };
         let detail = crate::tools::harness::sanitize_provider_text(detail_raw, &sensitive);
-        let mut message = format!("DSH compaction failed [{}]: {}", kind.as_str(), detail);
+        let mut message = format!("Compaction bridge failed [{}]: {}", kind.as_str(), detail);
         if let Some(status) = err.status {
             message.push_str(&format!(" (provider HTTP {status})"));
         }
@@ -2778,7 +2780,7 @@ async fn run_dsh_helper(
         return Err(CompactionFailure {
             cancelled: false,
             message: format!(
-                "DSH compaction failed [{}]: provider returned an empty summary; summary rejected and projection unchanged",
+                "Compaction bridge failed [{}]: provider returned an empty summary; summary rejected and projection unchanged",
                 crate::tools::harness::ProviderErrorKind::IneffectiveSummarization.as_str()
             ),
         });
@@ -2787,7 +2789,7 @@ async fn run_dsh_helper(
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-struct DshHelperError {
+struct BridgeHelperError {
     #[serde(default)]
     code: String,
     #[serde(default)]
@@ -2805,7 +2807,7 @@ struct DshHelperError {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-struct DshHelperResponse {
+struct BridgeHelperResponse {
     #[serde(default)]
     protocol: String,
     #[serde(default)]
@@ -2815,7 +2817,7 @@ struct DshHelperResponse {
     #[serde(default)]
     summary: Option<String>,
     #[serde(default)]
-    error: Option<DshHelperError>,
+    error: Option<BridgeHelperError>,
     #[serde(default)]
     package_version: Option<String>,
     #[serde(default)]
@@ -2823,14 +2825,14 @@ struct DshHelperResponse {
 }
 
 /// Compact the oldest prefix of the current projection into a bounded summary.
-/// The full committed history is never modified. Explicit `deepseek-harness`
+/// The full committed history is never modified. Explicit `node-bridge`
 /// mode returns an actionable error on failure; `auto` falls back to native with
-/// a labeled degraded reason when DSH is unavailable or fails.
+/// a labeled degraded reason when the bridge is unavailable or fails.
 pub async fn compact_projection(
     context: &mut ContextManager,
     messages: &mut Vec<Value>,
     cfg: &HarnessConfig,
-    harness: &DeepSeekHarness,
+    harness: &ModelGateway,
     options: &CompactionOptions,
     overhead_tokens: usize,
     _explicit: bool,
@@ -2922,19 +2924,17 @@ pub async fn compact_projection(
             usage.completion_tokens = estimate as u64;
             usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
         }
-        CompactionBackend::DeepSeekHarness => {
-            let scope =
-                discover_dsh_root(cfg, options.dsh_root_override.as_deref()).ok_or_else(|| {
-                    CompactionFailure {
-                        cancelled: false,
-                        message: dsh_root_unavailable_reason(
-                            cfg,
-                            options.dsh_root_override.as_deref(),
-                        ),
-                    }
+        CompactionBackend::NodeBridge => {
+            let scope = discover_bridge_root(cfg, options.bridge_root_override.as_deref())
+                .ok_or_else(|| CompactionFailure {
+                    cancelled: false,
+                    message: bridge_root_unavailable_reason(
+                        cfg,
+                        options.bridge_root_override.as_deref(),
+                    ),
                 })?;
             let response =
-                run_dsh_helper(cfg, &scope, &model, &compacted_messages, &capacity, options)
+                run_bridge_helper(cfg, &scope, &model, &compacted_messages, &capacity, options)
                     .await?;
             ensure_not_cancelled(&options.cancel)?;
             summary = response.summary.unwrap_or_default();
@@ -2949,15 +2949,22 @@ pub async fn compact_projection(
             usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
         }
         CompactionBackend::Auto => {
-            let scope = discover_dsh_root(cfg, options.dsh_root_override.as_deref());
+            let scope = discover_bridge_root(cfg, options.bridge_root_override.as_deref());
             let mut use_native = scope.is_none();
             if let Some(scope) = scope {
-                match run_dsh_helper(cfg, &scope, &model, &compacted_messages, &capacity, options)
-                    .await
+                match run_bridge_helper(
+                    cfg,
+                    &scope,
+                    &model,
+                    &compacted_messages,
+                    &capacity,
+                    options,
+                )
+                .await
                 {
                     Ok(response) => {
                         ensure_not_cancelled(&options.cancel)?;
-                        backend = CompactionBackend::DeepSeekHarness;
+                        backend = CompactionBackend::NodeBridge;
                         summary = response.summary.unwrap_or_default();
                         package_version = response.package_version;
                         remote_id = response.compaction_id;
@@ -2974,24 +2981,24 @@ pub async fn compact_projection(
                     Err(failure) => {
                         use_native = true;
                         fallback_reason = Some(format!(
-                            "DSH backend failed ({}); used native fallback",
+                            "Compaction bridge failed ({}); used native fallback",
                             crate::tools::truncate_chars(&failure.message, 240)
                         ));
                     }
                 }
             } else {
                 backend = CompactionBackend::Native;
-                fallback_reason = Some(dsh_root_unavailable_brief(
+                fallback_reason = Some(bridge_root_unavailable_brief(
                     cfg,
-                    options.dsh_root_override.as_deref(),
+                    options.bridge_root_override.as_deref(),
                 ));
             }
             if use_native {
                 backend = CompactionBackend::Native;
                 if fallback_reason.is_none() {
-                    fallback_reason = Some(dsh_root_unavailable_brief(
+                    fallback_reason = Some(bridge_root_unavailable_brief(
                         cfg,
-                        options.dsh_root_override.as_deref(),
+                        options.bridge_root_override.as_deref(),
                     ));
                 }
                 ensure_not_cancelled(&options.cancel)?;
@@ -3031,7 +3038,7 @@ pub async fn compact_projection(
         requested,
         backend,
         fallback_reason,
-        requested == CompactionBackend::Auto && backend != CompactionBackend::DeepSeekHarness,
+        requested == CompactionBackend::Auto && backend != CompactionBackend::NodeBridge,
         summary,
         model,
         provider,
@@ -3109,16 +3116,16 @@ fn finish_compaction(
                 overhead_tokens.saturating_add(estimate_messages_tokens(&new_projection));
         }
     }
-    // If the framed DSH summary did not shrink the projection at all and the
+    // If the framed bridge summary did not shrink the projection at all and the
     // projection is not tiny, fail closed and preserve the previous projection.
     if after_tokens >= before_tokens
         && before_messages > 1
-        && backend == CompactionBackend::DeepSeekHarness
+        && backend == CompactionBackend::NodeBridge
     {
         return Err(CompactionFailure {
             cancelled: false,
             message: format!(
-                "DSH compaction failed [{}]: could not produce a smaller projection ({} -> {} tokens); previous projection preserved",
+                "Compaction bridge failed [{}]: could not produce a smaller projection ({} -> {} tokens); previous projection preserved",
                 crate::tools::harness::ProviderErrorKind::IneffectiveSummarization.as_str(),
                 before_tokens,
                 after_tokens
@@ -3164,7 +3171,7 @@ fn finish_compaction(
         record,
         before_messages,
         after_messages,
-        used_model: backend == CompactionBackend::DeepSeekHarness,
+        used_model: backend == CompactionBackend::NodeBridge,
         summary,
     }))
 }
@@ -3194,7 +3201,7 @@ pub async fn prepare_projection(
     context: &mut ContextManager,
     messages: &mut Vec<Value>,
     cfg: &HarnessConfig,
-    harness: &DeepSeekHarness,
+    harness: &ModelGateway,
     overhead_tokens: usize,
     cancel: Arc<AtomicBool>,
     explicit_request_id: Option<String>,
@@ -3241,7 +3248,7 @@ pub async fn prepare_projection(
                     .clone()
                     .map(|id| format!("{id}-{attempts}"))
                     .unwrap_or_else(|| format!("ctx-{}", uuid::Uuid::new_v4().simple())),
-                dsh_root_override: None,
+                bridge_root_override: None,
             };
             match compact_projection(
                 context,
@@ -3377,8 +3384,8 @@ mod tests {
         cfg
     }
 
-    fn fake_harness(cfg: &HarnessConfig) -> DeepSeekHarness {
-        DeepSeekHarness::new(cfg.clone()).unwrap()
+    fn fake_harness(cfg: &HarnessConfig) -> ModelGateway {
+        ModelGateway::new(cfg.clone()).unwrap()
     }
 
     #[test]
@@ -3495,20 +3502,20 @@ mod tests {
     #[test]
     fn backend_selection_explicit_and_auto_reasons() {
         let mut cfg = cfg_with_budget(4096);
-        cfg.compaction_backend = Some("deepseek-harness".into());
+        cfg.compaction_backend = Some("node-bridge".into());
         assert_eq!(
             effective_requested_backend(CompactionBackend::Auto, &cfg),
-            CompactionBackend::DeepSeekHarness
+            CompactionBackend::NodeBridge
         );
         assert_eq!(
             CompactionBackend::parse("native").unwrap(),
             CompactionBackend::Native
         );
         assert!(CompactionBackend::parse("bogus").is_err());
-        let reason = dsh_root_unavailable_reason(&cfg, Some(Path::new("/definitely/missing")));
-        assert!(reason.contains("DSH compaction backend unavailable"));
+        let reason = bridge_root_unavailable_reason(&cfg, Some(Path::new("/definitely/missing")));
+        assert!(reason.contains("Compaction bridge backend unavailable"));
         assert!(reason.contains("compaction_backend \"native\""));
-        let brief = dsh_root_unavailable_brief(&cfg, Some(Path::new("/definitely/missing")));
+        let brief = bridge_root_unavailable_brief(&cfg, Some(Path::new("/definitely/missing")));
         assert!(brief.contains("installed @deepseek-ai packages not found"));
     }
 
@@ -3581,8 +3588,8 @@ mod tests {
     #[tokio::test]
     async fn explicit_dsh_unavailable_errors_without_mutating_projection() {
         let mut cfg = cfg_with_budget(512);
-        cfg.compaction_backend = Some("deepseek-harness".into());
-        cfg.dsh_package_root = Some("/definitely/missing/dsh".into());
+        cfg.compaction_backend = Some("node-bridge".into());
+        cfg.node_bridge_root = Some("/definitely/missing/dsh".into());
         let harness = fake_harness(&cfg);
         let mut context = ContextManager::default();
         let mut messages = (0..20)
@@ -3605,7 +3612,9 @@ mod tests {
         .await
         .unwrap_err();
         assert!(!err.cancelled);
-        assert!(err.message.contains("DSH compaction backend unavailable"));
+        assert!(err
+            .message
+            .contains("Compaction bridge backend unavailable"));
         assert!(err.message.contains("native"));
         assert_eq!(messages, before);
         assert_eq!(context.history.len(), 20);
@@ -3615,7 +3624,7 @@ mod tests {
     async fn auto_backend_labels_native_fallback_reason() {
         let mut cfg = cfg_with_budget(512);
         cfg.compaction_backend = Some("auto".into());
-        cfg.dsh_package_root = Some("/definitely/missing/dsh".into());
+        cfg.node_bridge_root = Some("/definitely/missing/dsh".into());
         let harness = fake_harness(&cfg);
         let mut context = ContextManager::default();
         let mut messages = Vec::new();

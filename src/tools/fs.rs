@@ -512,7 +512,7 @@ pub fn register(registry: &ToolRegistry, workspace: Arc<Workspace>) {
                     let max_results = opt_u64(&args, "max_results")?.unwrap_or(100).clamp(1, 2000) as usize;
                     let include_globs: Option<Vec<regex::Regex>> = match include.as_deref() {
                         Some(p) if p.contains(['*', '?', '[', '{']) => Some(
-                            super::fs_dsh::compile_glob(p)?
+                            super::fs_extended::compile_glob(p)?
                                 .into_iter()
                                 .filter_map(|b| b.build().ok())
                                 .collect(),

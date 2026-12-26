@@ -1,9 +1,14 @@
 [package]
 name = "mcp-ide"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Unified MCP IDE: MCP gateway for DeepSeek Harness, Freefall, web, filesystem and subagent tools"
+description = "Ann Harness: vendor-neutral local AI agent harness, universal OpenAI-compatible model gateway and MCP server"
 license = "MIT"
+repository = "https://github.com/a1nn1997/desktop_automation_harness"
+homepage = "https://github.com/a1nn1997/desktop_automation_harness"
+readme = "README.md"
+keywords = ["agent", "ai", "mcp", "openai-compatible", "llm"]
+categories = ["command-line-utilities", "development-tools"]
 default-run = "harness"
 
 [lib]

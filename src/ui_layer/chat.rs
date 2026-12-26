@@ -1,4 +1,4 @@
-//! Chat surface: "Into the Unknown" hero composer, DSH conversation view
+//! Chat surface: "Into the Unknown" hero composer, Harness conversation view
 //! with Environment card, trajectory tab, todo/goal strip, status line and
 //! the ask_user_question modal.
 
@@ -34,13 +34,13 @@ pub fn chat_page(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme) 
 fn hero_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme, full: Rect) {
     let p = ui.painter().clone();
 
-    // Top-right sidebar/panel toggle, mirroring the real DSH window chrome.
+    // Top-right sidebar/panel toggle, matching the desktop window chrome.
     let panel_rect = Rect::from_center_size(
         pos2(full.right() - 30.0, full.top() + 28.0),
         vec2(30.0, 30.0),
     );
     let panel_resp = ui
-        .interact(panel_rect, Id::new("dsh-hero-panel"), Sense::click())
+        .interact(panel_rect, Id::new("harness-hero-panel"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if panel_resp.hovered() {
         p.rect_filled(panel_rect, CornerRadius::same(8), t.row_hover);
@@ -96,7 +96,7 @@ fn hero_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme, full
         vec2(16.0 + 6.0 + ws_text_w + 4.0 + 12.0, 24.0),
     );
     let ws_resp = ui
-        .interact(ws_rect, Id::new("dsh-hero-ws"), Sense::click())
+        .interact(ws_rect, Id::new("harness-hero-ws"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if ws_resp.hovered() {
         p.rect_filled(
@@ -143,7 +143,7 @@ fn hero_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme, full
         vec2(16.0 + 6.0 + mode_text_w + 4.0 + 12.0, 24.0),
     );
     let mode_resp = ui
-        .interact(mode_rect, Id::new("dsh-hero-mode"), Sense::click())
+        .interact(mode_rect, Id::new("harness-hero-mode"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if mode_resp.hovered() {
         p.rect_filled(
@@ -266,7 +266,7 @@ fn draw_composer(
 
     let p = ui.painter().clone();
     let radius = CornerRadius::same(20);
-    // Soft outer glow, subtle in light mode like the DSH input card.
+    // Soft outer glow, subtle in light mode like the composer card.
     if !t.dark {
         for (expand, alpha) in [(1.0f32, 12u8), (3.0, 7u8)] {
             p.rect_stroke(
@@ -319,7 +319,7 @@ fn draw_composer(
     );
     let focus_resp = ui.interact(
         focus_rect,
-        Id::new(("dsh-composer-focus", (card.top() * 10.0) as i32)),
+        Id::new(("harness-composer-focus", (card.top() * 10.0) as i32)),
         Sense::click(),
     );
     if focus_resp.clicked() && !edit_resp.has_focus() {
@@ -340,7 +340,11 @@ fn draw_composer(
     // ---- "+" attach button ---------------------------------------------------
     let plus_rect = Rect::from_center_size(pos2(card.left() + 31.0, row_cy), vec2(30.0, 30.0));
     let plus_resp = ui
-        .interact(plus_rect, Id::new(("dsh-plus", id_base)), Sense::click())
+        .interact(
+            plus_rect,
+            Id::new(("harness-plus", id_base)),
+            Sense::click(),
+        )
         .on_hover_cursor(CursorIcon::PointingHand);
     let plus_bg = if t.dark {
         Color32::from_rgba_unmultiplied(255, 255, 255, 30)
@@ -375,7 +379,11 @@ fn draw_composer(
         vec2(16.0 + 6.0 + perm_w + 4.0 + 12.0, 24.0),
     );
     let perm_resp = ui
-        .interact(perm_rect, Id::new(("dsh-perm", id_base)), Sense::click())
+        .interact(
+            perm_rect,
+            Id::new(("harness-perm", id_base)),
+            Sense::click(),
+        )
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(app.permission_explanation());
     if perm_resp.hovered() {
@@ -419,7 +427,11 @@ fn draw_composer(
     let send_center = pos2(card.right() - 30.0, row_cy);
     let send_rect = Rect::from_center_size(send_center, vec2(34.0, 34.0));
     let send_resp = ui
-        .interact(send_rect, Id::new(("dsh-send", id_base)), Sense::click())
+        .interact(
+            send_rect,
+            Id::new(("harness-send", id_base)),
+            Sense::click(),
+        )
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(if app.chat_busy {
             "Stop generating"
@@ -493,7 +505,11 @@ fn draw_composer(
         vec2(mtw + 4.0 + 12.0, 24.0),
     );
     let model_resp = ui
-        .interact(model_rect, Id::new(("dsh-model", id_base)), Sense::click())
+        .interact(
+            model_rect,
+            Id::new(("harness-model", id_base)),
+            Sense::click(),
+        )
         .on_hover_cursor(CursorIcon::PointingHand);
     if model_resp.hovered() {
         p.rect_filled(
@@ -614,7 +630,7 @@ fn slash_palette(
     let width = (card.width()).clamp(360.0, 640.0);
     let pos = pos2(card.left(), card.top() - 8.0);
     let mut clicked = None;
-    egui::Area::new(Id::new("dsh-slash-palette"))
+    egui::Area::new(Id::new("harness-slash-palette"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .pivot(Align2::LEFT_BOTTOM)
@@ -641,7 +657,7 @@ fn slash_palette(
                 });
                 ui.add_space(4.0);
                 ScrollArea::vertical()
-                    .id_salt("dsh-slash-palette-list")
+                    .id_salt("harness-slash-palette-list")
                     .max_height(300.0)
                     .show(ui, |ui| {
                         for (i, entry) in entries.iter().enumerate() {
@@ -762,7 +778,7 @@ fn conversation_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &The
         vec2(16.0 + 6.0 + mode_w + 4.0 + 12.0, 24.0),
     );
     let mode_resp = ui
-        .interact(mode_rect, Id::new("dsh-chat-mode"), Sense::click())
+        .interact(mode_rect, Id::new("harness-chat-mode"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if mode_resp.hovered() {
         p.rect_filled(
@@ -805,7 +821,7 @@ fn conversation_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &The
     let mut toggle_sidebar = false;
     let panel_rect = Rect::from_center_size(pos2(full.right() - 28.0, title_cy), vec2(30.0, 30.0));
     let panel_resp = ui
-        .interact(panel_rect, Id::new("dsh-chat-panel"), Sense::click())
+        .interact(panel_rect, Id::new("harness-chat-panel"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if panel_resp.hovered() {
         p.rect_filled(panel_rect, CornerRadius::same(8), t.row_hover);
@@ -822,7 +838,7 @@ fn conversation_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &The
     }
     let dots_rect = Rect::from_center_size(pos2(full.right() - 62.0, title_cy), vec2(30.0, 30.0));
     let dots_resp = ui
-        .interact(dots_rect, Id::new("dsh-chat-dots"), Sense::click())
+        .interact(dots_rect, Id::new("harness-chat-dots"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if dots_resp.hovered() {
         p.rect_filled(dots_rect, CornerRadius::same(8), t.row_hover);
@@ -843,7 +859,7 @@ fn conversation_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &The
     }
     let list_rect = Rect::from_center_size(pos2(full.right() - 96.0, title_cy), vec2(30.0, 30.0));
     let list_resp = ui
-        .interact(list_rect, Id::new("dsh-chat-list"), Sense::click())
+        .interact(list_rect, Id::new("harness-chat-list"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if list_resp.hovered() {
         p.rect_filled(list_rect, CornerRadius::same(8), t.row_hover);
@@ -883,7 +899,7 @@ fn conversation_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &The
         let tw = g.size().x;
         let trect = Rect::from_min_size(pos2(tx - 6.0, tabs_top), vec2(tw + 12.0, 34.0));
         let tresp = ui
-            .interact(trect, Id::new(("dsh-tab", label)), Sense::click())
+            .interact(trect, Id::new(("harness-tab", label)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         let col = if selected {
             t.accent
@@ -906,7 +922,7 @@ fn conversation_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &The
     // "..." tab menu
     let more_tab = Rect::from_center_size(pos2(tx + 2.0, tab_cy), vec2(26.0, 26.0));
     let more_tab_resp = ui
-        .interact(more_tab, Id::new("dsh-tab-more"), Sense::click())
+        .interact(more_tab, Id::new("harness-tab-more"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if more_tab_resp.hovered() {
         p.rect_filled(more_tab, CornerRadius::same(7), t.row_hover);
@@ -975,7 +991,7 @@ fn conversation_view(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &The
                 .layout(Layout::top_down(Align::Min)),
             |ui| {
                 ScrollArea::vertical()
-                    .id_salt("dsh-transcript")
+                    .id_salt("harness-transcript")
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
@@ -1331,7 +1347,7 @@ fn render_entry(
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ScrollArea::vertical()
-                            .id_salt(("dsh-tool-detail", idx))
+                            .id_salt(("harness-tool-detail", idx))
                             .max_height(220.0)
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
@@ -1398,7 +1414,7 @@ fn render_entry(
 fn trajectory_view(ui: &mut Ui, ctx: &egui::Context, t: &Theme, rect: Rect, entries: &[ChatEntry]) {
     ui.scope_builder(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)), |ui| {
         ScrollArea::vertical()
-            .id_salt("dsh-trajectory")
+            .id_salt("harness-trajectory")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let avail = ui.available_width();
@@ -1793,7 +1809,7 @@ fn draw_env_card(
         vec2(retry_w, 24.0),
     );
     let retry_resp = ui
-        .interact(retry_rect, Id::new("dsh-env-retry"), Sense::click())
+        .interact(retry_rect, Id::new("harness-env-retry"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     let p = ui.painter();
     p.rect_filled(
@@ -1906,14 +1922,14 @@ pub fn approval_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
     }
 
     let mut decision: Option<bool> = None;
-    egui::Area::new(Id::new("dsh-approval-dim"))
+    egui::Area::new(Id::new("harness-approval-dim"))
         .order(egui::Order::Foreground)
         .fixed_pos(Pos2::ZERO)
         .show(ctx, |ui| {
             let (_, _resp) = ui.allocate_exact_size(ctx.screen_rect().size(), Sense::click());
             ui.painter().rect_filled(ctx.screen_rect(), 0.0, t.backdrop);
         });
-    egui::Area::new(Id::new("dsh-approval-modal"))
+    egui::Area::new(Id::new("harness-approval-modal"))
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
@@ -1976,7 +1992,7 @@ pub fn approval_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                         .color(t.text3),
                     );
                     ScrollArea::vertical()
-                        .id_salt("dsh-approval-args")
+                        .id_salt("harness-approval-args")
                         .max_height(260.0)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
@@ -2044,7 +2060,7 @@ pub fn question_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
     let mut skip = false;
 
     // Dim backdrop that swallows clicks.
-    egui::Area::new(Id::new("dsh-question-dim"))
+    egui::Area::new(Id::new("harness-question-dim"))
         .order(egui::Order::Foreground)
         .fixed_pos(Pos2::ZERO)
         .show(ctx, |ui| {
@@ -2053,7 +2069,7 @@ pub fn question_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
         });
 
     if let Some(pq) = app.pending_question.as_mut() {
-        egui::Area::new(Id::new("dsh-question-modal"))
+        egui::Area::new(Id::new("harness-question-modal"))
             .order(egui::Order::Foreground)
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
@@ -2084,7 +2100,7 @@ pub fn question_modal(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                         });
                         hairline(ui, t);
                         ScrollArea::vertical()
-                            .id_salt("dsh-question-scroll")
+                            .id_salt("harness-question-scroll")
                             .max_height(420.0)
                             .auto_shrink([false, true])
                             .show(ui, |ui| {

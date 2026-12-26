@@ -1,4 +1,4 @@
-//! DeepSeek Harness-compatible filesystem tools: `read`, `write`, `edit`,
+//! Harness filesystem tools: `read`, `write`, `edit`,
 //! `read_image`, `glob`, `apply_patch` and `str_replace_editor`.
 
 use std::path::{Path, PathBuf};
@@ -726,7 +726,7 @@ fn editor_view(
     Ok(out)
 }
 
-/// Register the DSH-compatible filesystem tools.
+/// Register the Harness-compatible filesystem tools.
 pub fn register(registry: &ToolRegistry, workspace: Arc<Workspace>, data_dir: PathBuf) {
     // read
     {

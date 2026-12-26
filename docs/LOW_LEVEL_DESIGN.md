@@ -18,7 +18,7 @@
 ## 3. Cancellation and streaming — `src/chat.rs`, `src/tools/harness.rs`, `src/ui_layer.rs`
 
 - `ChatSession.cancel_flag: Arc<AtomicBool>` is shared with adapters.
-- `DeepSeekHarness::chat_stream_cancellable` wraps request send, non-SSE body read, SSE chunk wait and buffered-line processing in `tokio::select!` against a 20 ms cancel poll; on cancel the request future is dropped, `Ok(None)` is returned, and the delta emitter suppresses output once cancelled.
+- `ModelGateway::chat_stream_cancellable` wraps request send, non-SSE body read, SSE chunk wait and buffered-line processing in `tokio::select!` against a 20 ms cancel poll; on cancel the request future is dropped, `Ok(None)` is returned, and the delta emitter suppresses output once cancelled.
 - `ChatSession::send` snapshots `original_len`; on `Err` or `stop_reason == "cancelled"`, messages are truncated to `original_len`, preventing dangling assistant `tool_calls` without matching tool results. `run_turn` checks cancellation before each model step, between tool calls, and skips tool end events after cancel.
 - UI chat worker sends `turn_id` with text/tool/terminal events. `drain_events` drops events whose `turn_id` is stale or, for text/tool events, when cancellation is active. `ChatDone` clears busy/cancel, emits exactly one terminal info entry for cancellation, and persists only committed turns (plus `turn_cancelled`/`turn_error` events). Approval events arriving after the user cancelled are auto-denied immediately, and cancel/close deny all queued approvals so a racing tool boundary cannot reopen a modal and execute later.
 

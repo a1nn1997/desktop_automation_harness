@@ -1,6 +1,5 @@
 //! Local manifest-driven plugin system plus `plugin_manager` and
-//! `plugin_market` tools (mirroring DeepSeek Harness plugin capabilities in a
-//! dependency-free, local-first way).
+//! `plugin_market` tools, implemented dependency-free and local-first.
 //!
 //! A plugin is a directory containing `plugin.json`:
 //!
@@ -111,7 +110,7 @@ pub struct PluginManifest {
     pub skills: Vec<String>,
     pub tools: Vec<PluginToolDef>,
     pub commands: BTreeMap<String, PluginCommandDef>,
-    /// Optional `engines.dsh` style compatibility range (informational).
+    /// Optional runtime-engine compatibility range (informational).
     pub engines: Option<Value>,
 }
 
@@ -490,7 +489,7 @@ impl PluginManager {
         push(
             &mut scan_dirs,
             workspace_root.join(".dsh/plugins"),
-            "workspace-dsh",
+            "workspace-legacy",
         );
         for d in &config.custom_dirs {
             let p = if d.is_absolute() {
@@ -1145,7 +1144,7 @@ pub fn register_tools(
                         }
                         "set_version_exemption" => Ok(CallToolResult::json(&json!({
                             "application": "applied",
-                            "note": "Harness local plugins have no DSH runtime version gate; exemption recorded as not required.",
+                            "note": "Harness local plugins have no external runtime version gate; exemption recorded as not required.",
                             "target": target,
                             "runtimeVersion": opt_str(&args, "runtimeVersion"),
                         }))),
@@ -1479,7 +1478,7 @@ mod tests {
         let skills = SkillRegistry::new(
             &ws,
             SkillsConfig {
-                dsh_home: Some(dir.path().join("dh")),
+                skills_home: Some(dir.path().join("dh")),
                 agents_home: Some(dir.path().join("ah")),
                 ..Default::default()
             },

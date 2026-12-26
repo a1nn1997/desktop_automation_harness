@@ -21,7 +21,7 @@ use crate::mcp::protocol::ToolDescriptor;
 use crate::plugins::PluginManager;
 use crate::skills::SkillRegistry;
 use crate::tools::harness::{
-    AgentLoopResult, AgentStep, DeepSeekHarness, ProviderTermination, StreamDelta, TerminalOutcome,
+    AgentLoopResult, AgentStep, ModelGateway, ProviderTermination, StreamDelta, TerminalOutcome,
 };
 use crate::tools::{truncate_chars, ToolRegistry};
 
@@ -424,7 +424,7 @@ pub struct ChatSession {
     pub max_steps: Option<usize>,
     pub max_history_messages: usize,
     /// Skill registry whose catalog and explicit `/name` invocations are
-    /// injected into the conversation (DeepSeek Harness parity).
+    /// injected into the conversation (shared agent runtime).
     pub skills: Option<Arc<SkillRegistry>>,
     /// Plugin manager whose enabled system prompts and slash commands are
     /// applied to the conversation.
@@ -919,13 +919,13 @@ impl ChatSession {
         self.usage.total_tokens += total;
     }
 
-    /// Summarize and replace the bounded model projection (Claude Code/OpenCode
-    /// `/compact`). The full ordered committed history in `self.context` remains
-    /// recoverable. Uses the configured compaction backend (`deepseek-harness`,
-    /// `native` or `auto`) and honors the session cancellation flag.
+    /// Summarize and replace the bounded model projection (`/compact`). The
+    /// full ordered committed history in `self.context` remains recoverable.
+    /// Uses the configured compaction backend (`node-bridge`, `native` or
+    /// `auto`) and honors the session cancellation flag.
     pub async fn compact_with_options(
         &mut self,
-        harness: &DeepSeekHarness,
+        harness: &ModelGateway,
         instructions: Option<&str>,
         request_id: Option<&str>,
     ) -> std::result::Result<Option<CompactionResult>, CompactionFailure> {
@@ -938,7 +938,7 @@ impl ChatSession {
             request_id: request_id
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("cmp-{}", uuid::Uuid::new_v4().simple())),
-            dsh_root_override: None,
+            bridge_root_override: None,
         };
         let outcome = match context::compact_projection(
             &mut self.context,
@@ -984,7 +984,7 @@ impl ChatSession {
     /// surface explicit backend errors and cancellation distinctly.
     pub async fn compact(
         &mut self,
-        harness: &DeepSeekHarness,
+        harness: &ModelGateway,
         instructions: Option<&str>,
     ) -> CompactionResult {
         let requested = self.context.requested_backend.as_str().to_string();
@@ -1030,7 +1030,7 @@ impl ChatSession {
     /// On error the conversation is rolled back to its state before the turn.
     pub async fn send(
         &mut self,
-        harness: &DeepSeekHarness,
+        harness: &ModelGateway,
         registry: &ToolRegistry,
         user_input: &str,
         model: Option<&str>,
@@ -1120,7 +1120,7 @@ impl ChatSession {
 
     async fn run_turn(
         &mut self,
-        harness: &DeepSeekHarness,
+        harness: &ModelGateway,
         registry: &ToolRegistry,
         model: Option<&str>,
         allowed_tools: Option<&[String]>,
@@ -2231,7 +2231,7 @@ mod tests {
         let skills = crate::skills::SkillRegistry::new(
             &ws,
             crate::skills::SkillsConfig {
-                dsh_home: Some(dir.path().join("dsh-home")),
+                skills_home: Some(dir.path().join("dsh-home")),
                 agents_home: Some(dir.path().join("agents-home")),
                 ..Default::default()
             },

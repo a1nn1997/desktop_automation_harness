@@ -9,7 +9,7 @@ Global flags include `--config`, `--workspace`, `-p/--prompt`, `-m/--model`, `-c
 - Piped stdin is owned only by top-level `-p` and `run`; bounded UTF-8 up to 4 MiB, read once. Explicit prompt + stdin → `prompt\n\n<stdin>\n{stdin}\n</stdin>`; stdin-only → stdin text. Invalid/oversize stdin fails before provider calls.
 - `--format json` prints exactly one terminal object with `type:"result"`, `subtype`, `is_error`, `result`, `session_id`, `model`, `provider`, `num_turns`, `duration_ms`, `usage`, `stop_reason`, `tool_calls`. `stream-json` emits NDJSON `system/init`, `stream_event` deltas/tool starts, tool-result events, and exactly one terminal `result`.
 - Exit codes: `0` successful completed turn; `1` incomplete/cancelled/provider/input error (with structured result in JSON/stream-json); direct `harness call` tool failures exit nonzero. Human diagnostics from one-shot options go to stderr.
-- Subtypes: `success`, `error_max_turns` (`stop_reason:"max_steps"`), `error_cancelled`, `error_input`, `error_during_execution`. `--max-turns 0`, invalid formats/agents/modes, invalid config policy and conflicting `--auto`/`--permission-mode`/`--agent` fail before dispatch.
+- Subtypes: `success`, `error_max_turns` (`stop_reason:"max_steps"`), `error_cancelled`, `error_input`, `error_during_execution`. Provider-neutral canonical gateway tools are `gateway_chat` and `gateway_agent`; `deepseek_chat` / `deepseek_agent` are compatibility aliases. `--max-turns 0`, invalid formats/agents/modes, invalid config policy and conflicting `--auto`/`--permission-mode`/`--agent` fail before dispatch.
 
 ### Subcommands
 
@@ -22,10 +22,11 @@ Global flags include `--config`, `--workspace`, `-p/--prompt`, `-m/--model`, `-c
 - `/permissions [mode]`, `/plan-mode [on|off]`, `/hooks [trust|untrust|reload]`.
 - `/speak` currently prints last assistant response text (no synthesized audio engine bundled); `/voice` reports not bundled.
 
-## 3. MCP server
+## 3. HTTP gateway and MCP server
 
 - stdio: JSON-RPC 2.0 `initialize`, `notifications/initialized`, `ping`, `tools/list`, `resources/list`, `resources/templates/list`, `prompts/list`, `tools/call`.
 - HTTP: `POST /mcp` JSON-RPC; `GET /health`; optional `Authorization: Bearer <http_token>` when configured.
+- Universal OpenAI-compatible gateway (HTTP, when attached to the runtime server): `GET /v1/models` returns `{object:"list", data:[{id, object:"model", created, owned_by}]}`; `POST /v1/chat/completions` accepts `{model?, messages, tools?, temperature?, max_tokens?, stream?}` and returns a standard `chat.completion` object with `choices[0].message`, `finish_reason` and provider `usage`. Only `stream=false`/omitted is accepted; `stream=true` returns `400`. Both endpoints use the same trusted Host/Origin and bearer-token checks as `/mcp`. Provider failures return `502` with an OpenAI-shaped `error` object.
 - Tool-level errors return `CallToolResult { content, isError: true }`; unknown tool/method/malformed JSON follow JSON-RPC errors (`-32602`, `-32601`, `-32700`).
 - Every `tools/call` routes through `ToolRegistry::call`, so permissions, approvals (if handler attached), hooks and audit apply identically.
 - Async `agent_fork` accepted launch returns `isError=false` and a run envelope with durable ID; eventual execution outcome is separate (`agent_wait`/`agent_status`/`agent_cancel`).

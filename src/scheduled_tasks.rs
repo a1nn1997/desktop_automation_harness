@@ -26,7 +26,7 @@ pub enum Schedule {
     Every { secs: u64 },
     /// Run daily at `HH:MM` UTC.
     Daily { at: String },
-    /// RFC 5545 recurrence (`DTSTART` line + `RRULE` line), DSH-compatible.
+    /// RFC 5545 recurrence (`DTSTART` line + `RRULE` line), Harness-compatible.
     Rrule { expr: String },
 }
 
@@ -129,7 +129,7 @@ pub struct ScheduledTask {
     pub last_ok: Option<bool>,
     pub last_output: Option<String>,
     pub run_count: u64,
-    /// DSH delivery target: `this_session`, `new_once` or `new`.
+    /// delivery target: `this_session`, `new_once` or `new`.
     #[serde(default)]
     pub target: Option<String>,
     /// Session that created the task (or the reusable `new_once` session).
@@ -156,7 +156,7 @@ impl ScheduledTask {
         }
     }
 
-    /// DSH-compatible view with title/prompt/rrule/target/scheduledAt fields.
+    /// Harness-compatible view with title/prompt/rrule/target/scheduledAt fields.
     pub fn to_view(&self) -> Value {
         let mut view = json!({
             "id": self.id,
@@ -641,7 +641,7 @@ pub fn validate_target(target: &str) -> Result<()> {
 }
 
 impl Scheduler {
-    /// View one task in the DSH-compatible shape.
+    /// View one task in the Harness-compatible shape.
     pub fn view(&self, id: &str) -> Result<Value> {
         let task = self
             .get(id)
@@ -818,7 +818,7 @@ pub fn register_tools(registry: &Arc<ToolRegistry>, scheduler: &Arc<Scheduler>) 
         let weak: Weak<Scheduler> = Arc::downgrade(scheduler);
         registry.register_fn(
             "schedule_create",
-            "Create a scheduled task. DeepSeek Harness style: `title` (at most 120 chars), `prompt` delivered at each occurrence, `rrule` (one DTSTART line + newline + one RRULE line, e.g. \"DTSTART;TZID=Asia/Singapore:20260901T080000\\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1\") and `target` (`this_session`, `new_once` or `new`). Legacy interval tasks are also accepted via `every_secs` or `daily_at` (\"HH:MM\" UTC) with a `tool` call (`tool` + optional `arguments`) or `prompt` agent action. The result includes the task id, updatedAt and the next occurrence as scheduledAt (UTC) and scheduledAtLocal. Tasks run while the harness process is running.",
+            "Create a scheduled task. Harness schedule format: `title` (at most 120 chars), `prompt` delivered at each occurrence, `rrule` (one DTSTART line + newline + one RRULE line, e.g. \"DTSTART;TZID=Asia/Singapore:20260901T080000\\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1\") and `target` (`this_session`, `new_once` or `new`). Legacy interval tasks are also accepted via `every_secs` or `daily_at` (\"HH:MM\" UTC) with a `tool` call (`tool` + optional `arguments`) or `prompt` agent action. The result includes the task id, updatedAt and the next occurrence as scheduledAt (UTC) and scheduledAtLocal. Tasks run while the harness process is running.",
             object_schema(
                 json!({
                     "title": {"type": "string", "description": "Task name of at most 120 characters: action plus object."},

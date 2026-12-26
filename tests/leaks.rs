@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mcp_ide::tools::harness::{DeepSeekHarness, HarnessConfig};
+use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -33,7 +33,7 @@ async fn silent_provider() -> (String, Arc<AtomicUsize>) {
 #[tokio::test]
 async fn a_request_that_timed_out_is_not_sent_again() {
     let (base_url, hits) = silent_provider().await;
-    let harness = DeepSeekHarness::new(HarnessConfig {
+    let harness = ModelGateway::new(HarnessConfig {
         api_key: Some("test-key".into()),
         base_url,
         model: "m".into(),

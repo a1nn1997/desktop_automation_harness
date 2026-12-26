@@ -275,13 +275,13 @@ impl Config {
         if let Some(v) = env("HARNESS_PERMISSION_MODE") {
             self.permission_mode = Some(v);
         }
-        let env_base_url = env("DEEPSEEK_BASE_URL").or_else(|| env("HARNESS_BASE_URL"));
+        let env_base_url = env("HARNESS_BASE_URL").or_else(|| env("DEEPSEEK_BASE_URL"));
         let endpoint_from_env = env_base_url.is_some();
         if let Some(v) = env_base_url {
             self.harness.base_url = v;
         }
-        if let Some(v) = env("DEEPSEEK_MODEL")
-            .or_else(|| env("HARNESS_MODEL"))
+        if let Some(v) = env("HARNESS_MODEL")
+            .or_else(|| env("DEEPSEEK_MODEL"))
             .or_else(|| env("OLLAMA_MODEL"))
         {
             self.harness.model = v;
@@ -302,8 +302,8 @@ impl Config {
         if let Some(v) = env("HARNESS_COMPACTION_BACKEND") {
             self.harness.compaction_backend = Some(v);
         }
-        if let Some(v) = env("HARNESS_DSH_ROOT") {
-            self.harness.dsh_package_root = Some(v);
+        if let Some(v) = env("HARNESS_NODE_BRIDGE_ROOT").or_else(|| env("HARNESS_DSH_ROOT")) {
+            self.harness.node_bridge_root = Some(v);
         }
         if let Some(v) = env("HARNESS_VISION_CAPABLE").or_else(|| env("HARNESS_VISION")) {
             match v.to_ascii_lowercase().as_str() {
@@ -313,20 +313,34 @@ impl Config {
             }
         }
         if let Some(v) = env("OLLAMA_HOST").or_else(|| env("OLLAMA_BASE_URL")) {
-            // An explicitly exported local Ollama endpoint should win over cloud defaults.
-            if self.harness.base_url.trim_end_matches('/') == "https://api.deepseek.com" {
+            // An explicitly exported local Ollama endpoint wins when no provider
+            // endpoint was configured.
+            if self.harness.base_url.trim().is_empty() {
                 self.harness.base_url = v;
             }
         }
-        // A DeepSeek key belongs to DeepSeek. Send it elsewhere only when the
-        // endpoint was named in the environment next to it; HARNESS_API_KEY is
-        // the key for whichever provider is configured.
-        let deepseek = crate::tools::harness::is_deepseek_url(&self.harness.base_url);
-        if let Some(v) = env("DEEPSEEK_API_KEY")
-            .filter(|_| deepseek || endpoint_from_env)
-            .or_else(|| env("HARNESS_API_KEY"))
-        {
+        // Provider-neutral credentials use HARNESS_BASE_URL + HARNESS_API_KEY.
+        // The legacy DEEPSEEK_* pair remains supported for DeepSeek cloud only.
+        let legacy_deepseek_key = env("DEEPSEEK_API_KEY");
+        let deepseek_endpoint = crate::tools::harness::is_deepseek_url(&self.harness.base_url);
+        if let Some(v) = env("HARNESS_API_KEY") {
             self.harness.api_key = Some(v);
+        } else if let Some(v) = legacy_deepseek_key
+            .as_deref()
+            .filter(|_| deepseek_endpoint || endpoint_from_env)
+        {
+            self.harness.api_key = Some(v.to_string());
+        } else if let Some(v) = legacy_deepseek_key
+            .as_deref()
+            .filter(|_| self.harness.base_url.trim().is_empty())
+        {
+            // Backwards compatibility: DEEPSEEK_API_KEY alone keeps the old
+            // DeepSeek cloud defaults instead of sending the key elsewhere.
+            self.harness.base_url = "https://api.deepseek.com/v1".into();
+            if self.harness.model.trim().is_empty() {
+                self.harness.model = "deepseek-chat".into();
+            }
+            self.harness.api_key = Some(v.to_string());
         }
         if let Some(v) = env("OPENCODE_BIN").or_else(|| env("MCP_IDE_AGENT_BIN")) {
             self.agents.program = v;

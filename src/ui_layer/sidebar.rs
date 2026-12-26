@@ -1,4 +1,4 @@
-//! DSH sidebar: brand header, New Session, primary nav, workspaces and
+//! Harness sidebar: brand header, New Session, primary nav, workspaces and
 //! sessions, bottom "More" popover.
 
 use eframe::egui::{
@@ -30,7 +30,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
     let mut clicked_nav: Option<Tab> = None;
     let mut clicked_app: Option<String> = None;
 
-    egui::SidePanel::left("dsh-sidebar")
+    egui::SidePanel::left("harness-sidebar")
         .exact_width(SIDEBAR_W)
         .resizable(false)
         .frame(
@@ -92,7 +92,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                 pos2(header.right() - 42.0, header.center().y - 15.0),
                 vec2(30.0, 30.0),
             );
-            let tresp = row_response(ui, Id::new("dsh-sidebar-toggle"), toggle_rect);
+            let tresp = row_response(ui, Id::new("harness-sidebar-toggle"), toggle_rect);
             if tresp.hovered() {
                 p.rect_filled(toggle_rect, CornerRadius::same(8), t.row_hover);
             }
@@ -110,7 +110,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
             // ---- New Session button -------------------------------------------
             let new_rect =
                 Rect::from_min_size(pos2(full.left() + 12.0, 66.0), vec2(SIDEBAR_W - 24.0, 40.0));
-            let nresp = row_response(ui, Id::new("dsh-new-session-btn"), new_rect);
+            let nresp = row_response(ui, Id::new("harness-new-session-btn"), new_rect);
             let nfill = if nresp.hovered() {
                 t.row_hover
             } else if t.dark {
@@ -168,7 +168,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                     Some(tb) => app.tab == *tb && !app.settings_open,
                     None => app.popover == Popover::More,
                 };
-                let resp = row_response(ui, Id::new(("dsh-nav", i)), rect);
+                let resp = row_response(ui, Id::new(("harness-nav", i)), rect);
                 if selected {
                     p.rect_filled(rect, CornerRadius::same(10), t.row_selected);
                 } else if resp.hovered() {
@@ -232,7 +232,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                     let selected = app.tab == Tab::SidebarApp
                         && app.selected_sidebar_app.as_deref() == Some(custom.id.as_str())
                         && !app.settings_open;
-                    let resp = row_response(ui, Id::new(("dsh-sidebar-app", &custom.id)), rect);
+                    let resp = row_response(ui, Id::new(("harness-sidebar-app", &custom.id)), rect);
                     if selected {
                         p.rect_filled(rect, CornerRadius::same(10), t.row_selected);
                     } else if resp.hovered() {
@@ -295,7 +295,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                     ws_header.center().y,
                 );
                 let r = Rect::from_center_size(center, vec2(26.0, 26.0));
-                let resp = row_response(ui, Id::new(("dsh-ws-tool", i)), r);
+                let resp = row_response(ui, Id::new(("harness-ws-tool", i)), r);
                 if resp.hovered() {
                     p.rect_filled(r, CornerRadius::same(7), t.row_hover);
                 }
@@ -342,7 +342,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
             // ---- Workspace row ------------------------------------------------
             let ws_rect =
                 Rect::from_min_size(pos2(full.left() + 8.0, y), vec2(SIDEBAR_W - 16.0, 30.0));
-            let ws_resp = row_response(ui, Id::new("dsh-workspace-row"), ws_rect);
+            let ws_resp = row_response(ui, Id::new("harness-workspace-row"), ws_rect);
             if ws_resp.hovered() {
                 p.rect_filled(ws_rect, CornerRadius::same(8), t.row_hover);
             }
@@ -411,7 +411,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                 |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                     egui::ScrollArea::vertical()
-                        .id_salt("dsh-sessions-scroll")
+                        .id_salt("harness-sessions-scroll")
                         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
@@ -538,7 +538,7 @@ pub fn sidebar(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                 pos2(full.left() + 8.0, full.bottom() - 42.0),
                 vec2(SIDEBAR_W - 16.0, 34.0),
             );
-            let mresp = row_response(ui, Id::new("dsh-bottom-more"), more_rect);
+            let mresp = row_response(ui, Id::new("harness-bottom-more"), more_rect);
             if app.popover == Popover::More {
                 p.rect_filled(more_rect, CornerRadius::same(10), t.row_selected);
             } else if mresp.hovered() {
@@ -615,7 +615,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
         return;
     }
     let screen = ctx.screen_rect();
-    let backdrop_clicked = popover_backdrop(ctx, "dsh-pop");
+    let backdrop_clicked = popover_backdrop(ctx, "harness-pop");
     let pop = app.popover;
     let mut close = backdrop_clicked;
 
@@ -624,7 +624,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
         Popover::More => {
             let pos = pos2(10.0, screen.bottom() - 50.0);
             let mut action: Option<&'static str> = None;
-            egui::Area::new(Id::new("dsh-more-popup"))
+            egui::Area::new(Id::new("harness-more-popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Align2::LEFT_BOTTOM)
@@ -731,7 +731,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                 models.insert(0, current.clone());
             }
             let loading = app.models_loading;
-            egui::Area::new(Id::new("dsh-model-popup"))
+            egui::Area::new(Id::new("harness-model-popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Align2::LEFT_BOTTOM)
@@ -748,7 +748,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                         ui.add_space(2.0);
                         egui::ScrollArea::vertical()
                             .max_height(260.0)
-                            .id_salt("dsh-model-list")
+                            .id_salt("harness-model-list")
                             .show(ui, |ui| {
                                 for m in &models {
                                     let selected = m == &current;
@@ -846,7 +846,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
         Popover::Permission => {
             let pos = pos2(app.popover_anchor.left(), app.popover_anchor.top() - 6.0);
             let mut chosen: Option<&'static str> = None;
-            egui::Area::new(Id::new("dsh-perm-popup"))
+            egui::Area::new(Id::new("harness-perm-popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Align2::LEFT_BOTTOM)
@@ -924,7 +924,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
         Popover::Mode => {
             let pos = pos2(app.popover_anchor.left(), app.popover_anchor.top() - 6.0);
             let mut chosen: Option<&'static str> = None;
-            egui::Area::new(Id::new("dsh-mode-popup"))
+            egui::Area::new(Id::new("harness-mode-popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Align2::LEFT_BOTTOM)
@@ -995,7 +995,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
             let mut new_sess = false;
             let path = app.runtime.workspace_root.display().to_string();
             let tools = app.runtime.registry.len();
-            egui::Area::new(Id::new("dsh-ws-popup"))
+            egui::Area::new(Id::new("harness-ws-popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Align2::LEFT_TOP)
@@ -1047,7 +1047,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
         Popover::PluginAdd => {
             let pos = app.popover_anchor.left_bottom() + vec2(0.0, 6.0);
             let mut install = false;
-            egui::Area::new(Id::new("dsh-plugin-add-popup"))
+            egui::Area::new(Id::new("harness-plugin-add-popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Align2::LEFT_TOP)
@@ -1126,7 +1126,7 @@ pub fn popovers(app: &mut IdeApp, ctx: &egui::Context, t: &Theme) {
                     + 6.0,
             );
             let mut create = false;
-            egui::Area::new(Id::new("dsh-task-new-popup"))
+            egui::Area::new(Id::new("harness-task-new-popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(pos)
                 .pivot(Align2::LEFT_TOP)

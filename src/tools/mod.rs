@@ -3,7 +3,7 @@
 pub mod exec_tools;
 pub mod freefall;
 pub mod fs;
-pub mod fs_dsh;
+pub mod fs_extended;
 pub mod harness;
 pub mod misc;
 pub mod plan;
@@ -93,6 +93,9 @@ pub enum ToolOrigin {
 pub struct ToolRegistry {
     tools: RwLock<BTreeMap<String, Arc<dyn Tool>>>,
     origins: RwLock<BTreeMap<String, ToolOrigin>>,
+    /// Backwards-compatible names that resolve to canonical tools without
+    /// appearing in the model/tool catalog.
+    aliases: RwLock<BTreeMap<String, String>>,
     // Immutable schema snapshot only. Never cache permissions, arguments or results.
     model_catalog: RwLock<Option<Arc<[crate::chat::ModelTool]>>>,
     /// Tools disabled by the user (persisted next to the other app state).
@@ -116,6 +119,7 @@ impl ToolRegistry {
         Self {
             tools: RwLock::new(BTreeMap::new()),
             origins: RwLock::new(BTreeMap::new()),
+            aliases: RwLock::new(BTreeMap::new()),
             model_catalog: RwLock::new(None),
             disabled: RwLock::new(BTreeSet::new()),
             state_path: RwLock::new(None),
@@ -270,15 +274,16 @@ impl ToolRegistry {
     /// Enable or disable a registered tool. Disabled tools disappear from
     /// `descriptors()`/`names()` and direct calls return an error.
     pub fn set_enabled(&self, name: &str, enabled: bool) -> Result<()> {
-        if !self.contains(name) {
+        let name = self.resolve_name(name);
+        if !self.contains(&name) {
             bail!("Unknown tool: {name}");
         }
         {
             let mut disabled = self.disabled.write().expect("tool disabled state poisoned");
             if enabled {
-                disabled.remove(name);
+                disabled.remove(&name);
             } else {
-                disabled.insert(name.to_string());
+                disabled.insert(name.clone());
             }
             self.invalidate_catalog();
         }
@@ -287,11 +292,12 @@ impl ToolRegistry {
     }
 
     pub fn is_enabled(&self, name: &str) -> bool {
+        let name = self.resolve_name(name);
         !self
             .disabled
             .read()
             .expect("tool disabled state poisoned")
-            .contains(name)
+            .contains(&name)
     }
 
     pub fn disabled_names(&self) -> Vec<String> {
@@ -306,8 +312,9 @@ impl ToolRegistry {
     /// Register a tool and clear any stale disabled flag left from a previous
     /// registration of the same name (used when re-registering plugin/connector tools).
     pub fn clear_disabled(&self, name: &str) {
+        let name = self.resolve_name(name);
         let mut disabled = self.disabled.write().expect("tool disabled state poisoned");
-        if disabled.remove(name) {
+        if disabled.remove(&name) {
             self.invalidate_catalog();
             drop(disabled);
             let _ = self.save_disabled();
@@ -324,8 +331,31 @@ impl ToolRegistry {
         self.register_with_origin(tool, ToolOrigin::External)
     }
 
+    /// Register a backwards-compatible alias that resolves to an existing
+    /// canonical tool. Aliases stay out of `names()` and `descriptors()`.
+    pub fn register_alias(&self, alias: impl Into<String>, canonical: impl Into<String>) -> &Self {
+        self.aliases
+            .write()
+            .expect("tool aliases poisoned")
+            .insert(alias.into(), canonical.into());
+        self
+    }
+
+    fn resolve_name(&self, name: &str) -> String {
+        self.aliases
+            .read()
+            .expect("tool aliases poisoned")
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| name.to_string())
+    }
+
     fn register_with_origin(&self, tool: Arc<dyn Tool>, origin: ToolOrigin) -> &Self {
         let name = tool.name().to_string();
+        self.aliases
+            .write()
+            .expect("tool aliases poisoned")
+            .remove(&name);
         let mut tools = self.tools.write().expect("tool registry poisoned");
         if tools.insert(name.clone(), tool).is_some() {
             tracing::warn!(tool = %name, "overwrote previously registered tool");
@@ -340,10 +370,11 @@ impl ToolRegistry {
     }
 
     pub fn origin(&self, name: &str) -> ToolOrigin {
+        let name = self.resolve_name(name);
         self.origins
             .read()
             .expect("tool origins poisoned")
-            .get(name)
+            .get(&name)
             .copied()
             .unwrap_or(ToolOrigin::BuiltIn)
     }
@@ -363,12 +394,17 @@ impl ToolRegistry {
     }
 
     pub fn unregister(&self, name: &str) -> bool {
+        let name = self.resolve_name(name);
         let mut tools = self.tools.write().expect("tool registry poisoned");
-        let removed = tools.remove(name).is_some();
+        let removed = tools.remove(&name).is_some();
         self.origins
             .write()
             .expect("tool origins poisoned")
-            .remove(name);
+            .remove(&name);
+        self.aliases
+            .write()
+            .expect("tool aliases poisoned")
+            .retain(|alias, target| alias != &name && target != &name);
         if removed {
             self.invalidate_catalog();
         }
@@ -410,18 +446,20 @@ impl ToolRegistry {
     }
 
     pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
+        let name = self.resolve_name(name);
         self.tools
             .read()
             .expect("tool registry poisoned")
-            .get(name)
+            .get(&name)
             .cloned()
     }
 
     pub fn contains(&self, name: &str) -> bool {
+        let name = self.resolve_name(name);
         self.tools
             .read()
             .expect("tool registry poisoned")
-            .contains_key(name)
+            .contains_key(&name)
     }
 
     pub fn len(&self) -> usize {
@@ -473,9 +511,11 @@ impl ToolRegistry {
     /// only an unknown tool name produces an `Err` (which the server maps to
     /// JSON-RPC `-32602`).
     pub async fn call(&self, name: &str, args: Value) -> Result<CallToolResult> {
-        let Some(tool) = self.get(name) else {
+        let canonical = self.resolve_name(name);
+        let Some(tool) = self.get(&canonical) else {
             bail!("Unknown tool: {name}");
         };
+        let name = canonical.as_str();
         if !self.is_enabled(name) {
             bail!("Tool `{name}` is disabled; enable it in Settings/Tools or with the tools CLI");
         }
@@ -642,7 +682,7 @@ impl ToolRegistry {
                 }
             }
         }
-        let subagent_tool = matches!(name, "agent_fork" | "subagent" | "deepseek_agent");
+        let subagent_tool = matches!(name, "agent_fork" | "subagent" | "gateway_agent");
         if let Some(hooks) = &hooks {
             if subagent_tool {
                 let start = hooks.subagent_start("registry", name, &hook_input).await;

@@ -24,8 +24,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--bin", default="target/release/harness")
 opts = ap.parse_args()
 BIN = str(Path(opts.bin).resolve())
-DSH_ROOT = os.environ.get(
-    "HARNESS_DSH_ROOT",
+BRIDGE_ROOT = os.environ.get(
+    "HARNESS_NODE_BRIDGE_ROOT",
     str((Path(__file__).resolve().parent.parent / "node_modules/@deepseek-ai")),
 )
 CONFIG_KEY = "sk-config-secret-987654"
@@ -62,7 +62,7 @@ def all_text(body):
     return "\n".join(message_text(m) for m in body.get("messages") or [])
 
 
-def is_dsh_summary(body):
+def is_bridge_summary(body):
     return "CONTEXT CHECKPOINT COMPACTION" in all_text(body)
 
 
@@ -108,7 +108,7 @@ class Fixture(BaseHTTPRequestHandler):
         msgs = req.get("messages") or []
         prompt = last_user_text(req)
         tool_msgs = [m for m in msgs if m.get("role") == "tool"]
-        if is_dsh_summary(req):
+        if is_bridge_summary(req):
             reply = HUGE_SUMMARY if mode == "ineffective_summary" else "Compaction summary fixture."
             status, ctype, body = sse([
                 {"choices": [{"delta": {"role": "assistant", "content": reply}, "finish_reason": None}]},
@@ -537,41 +537,41 @@ p, r = conn_env.ask("CONNECTION_PROMPT")
 result = str(r.get("result", "")) + " " + p.stderr
 check("ERR-01 connection failure distinguished", p.returncode != 0 and "[connection]" in result, result.strip()[:180])
 
-# Real installed DSH compaction against a failing provider endpoint.
-dsh_env = Env(compaction_backend="deepseek-harness", dsh_package_root=DSH_ROOT,
+# Real installed Compaction bridge against a failing provider endpoint.
+bridge_env = Env(compaction_backend="node-bridge", node_bridge_root=BRIDGE_ROOT,
               context_window_tokens=4096, context_input_budget_tokens=1400,
               context_output_reserve_tokens=128)
 state["mode"] = "normal"
-p, created = dsh_env.ask("DSH_AUTH_PROMPT setup " + "word " * 80)
+p, created = bridge_env.ask("BRIDGE_AUTH_PROMPT setup " + "word " * 80)
 sid = created.get("session_id", "")
-dsh_env.ask(f"turn with sensitive {PROMPT_SECRET} preserve detail " + "x" * 80, sid)
+bridge_env.ask(f"turn with sensitive {PROMPT_SECRET} preserve detail " + "x" * 80, sid)
 for i in range(4):
-    dsh_env.ask(f"turn {i} preserve detail " + "x" * 80, sid)
-before_rec = dsh_env.export(sid)
+    bridge_env.ask(f"turn {i} preserve detail " + "x" * 80, sid)
+before_rec = bridge_env.export(sid)
 state["mode"] = "auth_error"
 requests.clear()
-p = dsh_env.run("-r", sid, input="/compact\n/context\n/exit\n", timeout=120)
+p = bridge_env.run("-r", sid, input="/compact\n/context\n/exit\n", timeout=120)
 out = p.stdout + "\n" + p.stderr
-after_rec = dsh_env.export(sid)
-check("ERR-01 DSH compaction preserves underlying provider error and classification",
+after_rec = bridge_env.export(sid)
+check("ERR-01 Compaction bridge preserves underlying provider error and classification",
       "Compaction failed" in out and "[authentication]" in out and "Incorrect API key provided" in out
       and "401" in out and "could not produce a smaller summary" not in out,
       f"out={out.strip()[-300:]!r}")
 leaked_lines = [line for line in out.splitlines() if any(s in line for s in (CONFIG_KEY, BODY_SECRET, PROMPT_SECRET))]
-check("ERR-01 DSH error redacts credentials and sensitive content",
+check("ERR-01 bridge error redacts credentials and sensitive content",
       CONFIG_KEY not in out and BODY_SECRET not in out and PROMPT_SECRET not in out,
       f"leaked={[s for s in (CONFIG_KEY, BODY_SECRET, PROMPT_SECRET) if s in out]} lines={leaked_lines[:3]}")
-check("ERR-01 failed DSH compaction preserves history/projection",
+check("ERR-01 failed Compaction bridge preserves history/projection",
       not after_rec.get("context", {}).get("compactions")
       and len(after_rec.get("context", {}).get("history", [])) == len(before_rec.get("context", {}).get("history", [])),
       f"compactions={len(after_rec.get('context', {}).get('compactions', []))}")
 
-# DSH ineffective summarization: provider returns a summary larger than input.
+# Bridge ineffective summarization: provider returns a summary larger than input.
 state["mode"] = "ineffective_summary"
 requests.clear()
-p = dsh_env.run("-r", sid, input="/compact\n/context\n/exit\n", timeout=120)
+p = bridge_env.run("-r", sid, input="/compact\n/context\n/exit\n", timeout=120)
 out = p.stdout + "\n" + p.stderr
-after_ineff = dsh_env.export(sid)
+after_ineff = bridge_env.export(sid)
 check("ERR-01 ineffective summarization distinguished and fails closed",
       ("[ineffective_summarization]" in out or "could not produce a smaller projection" in out
        or "summary is not smaller" in out)

@@ -1,7 +1,7 @@
-//! DeepSeek Harness integration: an OpenAI-compatible chat client (DeepSeek
-//! cloud, local Ollama, or any OpenAI-compatible endpoint) plus a streaming
-//! tool-calling agent loop that executes its tool calls through the local MCP
-//! registry.
+//! Universal model gateway: one vendor-neutral OpenAI-compatible client for
+//! hosted providers, self-hosted gateways and local Ollama/llama.cpp servers,
+//! plus a streaming tool-calling agent loop that executes tool calls through
+//! the local MCP registry.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -21,8 +21,9 @@ use crate::mcp::protocol::CallToolResult;
 #[serde(default)]
 pub struct HarnessConfig {
     pub api_key: Option<String>,
-    /// OpenAI-compatible base URL (DeepSeek: https://api.deepseek.com,
-    /// Ollama: http://127.0.0.1:11434/v1).
+    /// OpenAI-compatible base URL, for example `https://api.openai.com/v1`,
+    /// `https://openrouter.ai/api/v1`, `https://api.deepseek.com/v1` or a local
+    /// Ollama endpoint at `http://127.0.0.1:11434/v1`.
     pub base_url: String,
     pub model: String,
     pub request_timeout_secs: u64,
@@ -55,13 +56,13 @@ pub struct HarnessConfig {
     /// Target occupancy fraction after compaction (default 0.60).
     #[serde(default)]
     pub context_target_ratio: Option<f64>,
-    /// Compaction backend: `deepseek-harness`, `native` or `auto`.
+    /// Compaction backend: `node-bridge`, `native` or `auto`.
     #[serde(default)]
     pub compaction_backend: Option<String>,
-    /// Directory containing installed `@deepseek-ai` packages (usually
-    /// node_modules/@deepseek-ai). May also be supplied via HARNESS_DSH_ROOT.
-    #[serde(default)]
-    pub dsh_package_root: Option<String>,
+    /// Optional directory containing the JS compaction bridge packages.
+    /// Legacy config key `node_bridge_root` is accepted as an alias.
+    #[serde(default, alias = "node_bridge_root")]
+    pub node_bridge_root: Option<String>,
     /// Explicit image-input capability override for the configured model.
     /// `None` uses the conservative built-in model-family classifier; set
     /// `true` for a custom/local vision endpoint or `false` to force explicit
@@ -87,8 +88,8 @@ impl Default for HarnessConfig {
     fn default() -> Self {
         Self {
             api_key: None,
-            base_url: "https://api.deepseek.com".into(),
-            model: "deepseek-chat".into(),
+            base_url: String::new(),
+            model: String::new(),
             request_timeout_secs: 120,
             max_steps: 16,
             max_tokens: None,
@@ -101,7 +102,7 @@ impl Default for HarnessConfig {
             context_threshold_ratio: None,
             context_target_ratio: None,
             compaction_backend: None,
-            dsh_package_root: None,
+            node_bridge_root: None,
             vision_capable: None,
             opencode_api_key: None,
             sarvam_api_key: None,
@@ -327,13 +328,13 @@ struct RuntimeState {
     error: Option<String>,
 }
 
-pub struct DeepSeekHarness {
+pub struct ModelGateway {
     cfg: RwLock<HarnessConfig>,
     state: RwLock<RuntimeState>,
     client: reqwest::Client,
     discovery_lock: tokio::sync::Mutex<()>,
     /// Optional skill/plugin integrations injected into agent sessions
-    /// created by `deepseek_agent` and `run_agent`.
+    /// created by `gateway_agent` and `run_agent`.
     integrations: RwLock<
         Option<(
             Arc<crate::skills::SkillRegistry>,
@@ -342,13 +343,11 @@ pub struct DeepSeekHarness {
     >,
 }
 
-const DEFAULT_BASE_URL: &str = "https://api.deepseek.com";
-const DEFAULT_MODEL: &str = "deepseek-chat";
-const NO_PROVIDER_ERROR: &str = "DEEPSEEK_API_KEY is not set and no local OpenAI-compatible server was found. \
-Set DEEPSEEK_API_KEY=... for DeepSeek cloud, start Ollama (or another local model server), or configure \
-harness.base_url + harness.model in config.";
+const NO_PROVIDER_ERROR: &str = "No model provider is configured and no local OpenAI-compatible server was found. \
+Set HARNESS_BASE_URL + HARNESS_API_KEY + HARNESS_MODEL (or harness.base_url/model in config) for any OpenAI-compatible provider, \
+or start Ollama / another local model server.";
 
-impl DeepSeekHarness {
+impl ModelGateway {
     pub fn new(cfg: HarnessConfig) -> Result<Self> {
         // No client-wide timeout: streaming responses can legitimately run
         // longer than request_timeout_secs while text is still arriving. Total
@@ -360,7 +359,7 @@ impl DeepSeekHarness {
             .context("building LLM HTTP client")?;
         let key = resolve_key(&cfg);
         let local = is_local_url(&cfg.base_url);
-        let ready = key.is_some() || local;
+        let ready = (key.is_some() && !cfg.base_url.trim().is_empty()) || local;
         let provider = provider_name(&cfg.base_url, local, ready);
         Ok(Self {
             cfg: RwLock::new(cfg),
@@ -395,7 +394,7 @@ impl DeepSeekHarness {
             }
         }
         let local = is_local_url(&config.base_url);
-        let ready = local || resolve_key(&config).is_some();
+        let ready = local || (resolve_key(&config).is_some() && !config.base_url.trim().is_empty());
         let provider = provider_name(&config.base_url, local, ready);
         *self.cfg.write().expect("harness config poisoned") = config;
         let mut state = self.state.write().expect("harness state poisoned");
@@ -512,7 +511,7 @@ impl DeepSeekHarness {
             cfg.api_key = Some(k.to_string());
         }
         let local = is_local_url(&cfg.base_url);
-        let has_key = resolve_key(&cfg).is_some();
+        let has_key = resolve_key(&cfg).is_some() && !cfg.base_url.trim().is_empty();
         let provider = provider_name(&cfg.base_url, local, has_key || local);
         drop(cfg);
         let mut state = self.state.write().expect("harness state poisoned");
@@ -531,7 +530,7 @@ impl DeepSeekHarness {
             .filter(|k| !k.is_empty())
             .map(str::to_string);
         let local = is_local_url(&cfg.base_url);
-        let has_key = resolve_key(&cfg).is_some();
+        let has_key = resolve_key(&cfg).is_some() && !cfg.base_url.trim().is_empty();
         let provider = provider_name(&cfg.base_url, local, has_key || local);
         drop(cfg);
         let mut state = self.state.write().expect("harness state poisoned");
@@ -572,6 +571,13 @@ impl DeepSeekHarness {
         let cfg = self.config();
         let key = self.api_key();
         if key.is_some() {
+            if cfg.base_url.trim().is_empty() {
+                return Err(self.mark_failed(
+                    "HARNESS_BASE_URL is not set. Configure an OpenAI-compatible endpoint (for example \
+                     https://api.openai.com/v1, https://openrouter.ai/api/v1 or http://127.0.0.1:11434/v1) \
+                     or unset HARNESS_API_KEY to auto-discover a local model server.",
+                ));
+            }
             let local = is_local_url(&cfg.base_url);
             if local && cfg.reasoning_effort.is_none() {
                 self.cfg
@@ -585,7 +591,7 @@ impl DeepSeekHarness {
         }
 
         let explicit_base = cfg.base_url.trim_end_matches('/').trim().to_string();
-        let base_is_custom = !explicit_base.is_empty() && explicit_base != DEFAULT_BASE_URL;
+        let base_is_custom = !explicit_base.is_empty();
         if !cfg.auto_discover_local && !is_local_url(&explicit_base) && !base_is_custom {
             return Err(self.mark_failed(NO_PROVIDER_ERROR));
         }
@@ -668,9 +674,9 @@ impl DeepSeekHarness {
             return Err(self.mark_failed(&format!("{NO_PROVIDER_ERROR}{detail}")));
         }
 
-        // 1) If the configured model (not the DeepSeek default) exists anywhere, use it.
+        // 1) If an explicit model is configured and exists anywhere, use it.
         let configured = cfg.model.trim().to_string();
-        let explicit_model = !configured.is_empty() && configured != DEFAULT_MODEL;
+        let explicit_model = !configured.is_empty();
         let mut choice: Option<(String, String)> = None;
         if explicit_model {
             for f in &found {
@@ -1310,7 +1316,7 @@ impl DeepSeekHarness {
     }
 
     /// Attach the skill catalog and plugin instructions/commands so sessions
-    /// created by `deepseek_agent` and `run_agent` receive them.
+    /// created by `gateway_agent` and `run_agent` receive them.
     pub fn set_integrations(
         &self,
         skills: Arc<crate::skills::SkillRegistry>,
@@ -1536,7 +1542,7 @@ async fn wait_for_cancel(cancel: &Option<Arc<AtomicBool>>) {
 }
 
 /// Structured provider failure categories shared by the chat client and the
-/// DSH compaction bridge so authentication, transport/connection, timeout,
+/// Node compaction bridge so authentication, transport/connection, timeout,
 /// context-overflow and ineffective-summarization failures are distinguishable
 /// without parsing generic wrapper text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1573,7 +1579,7 @@ impl ProviderErrorKind {
 
 /// Classify a provider/HTTP failure from status, provider code/type and its
 /// redacted diagnostic text. Authentication and context overflow take
-/// precedence over generic error wrappers so a DSH `ManualCompactionError`
+/// precedence over generic error wrappers so a bridge `ManualCompactionError`
 /// with code `summary` still surfaces an underlying 401 as authentication.
 pub fn classify_provider_error(
     status: Option<u16>,
@@ -1960,6 +1966,7 @@ fn resolve_key(cfg: &HarnessConfig) -> Option<String> {
         None
     };
     provider_env
+        .or_else(|| std::env::var("HARNESS_API_KEY").ok())
         .map(|k| k.trim().to_string())
         .filter(|k| !k.is_empty())
 }
@@ -2117,7 +2124,7 @@ async fn probe_models(client: &reqwest::Client, base_url: &str) -> Result<Vec<St
 }
 
 /// Validate a non-streaming single-completion response for callers that expect
-/// a completed result (side questions, compaction, `deepseek_chat`).
+/// a completed result (side questions, compaction, `gateway_chat`).
 fn validate_single_completion(resp: &ChatResponse) -> Result<()> {
     let has_text = resp
         .content
@@ -2269,15 +2276,16 @@ pub fn parse_chat_response(value: &Value) -> Result<ChatResponse> {
     Ok(parsed)
 }
 
-/// Register `deepseek_chat` and `deepseek_agent`.
-pub fn register(registry: &Arc<ToolRegistry>, cfg: HarnessConfig) -> Result<Arc<DeepSeekHarness>> {
-    let harness = Arc::new(DeepSeekHarness::new(cfg)?);
+/// Register the vendor-neutral `gateway_chat` and `gateway_agent` tools, with
+/// `deepseek_chat` / `deepseek_agent` kept as compatibility aliases.
+pub fn register(registry: &Arc<ToolRegistry>, cfg: HarnessConfig) -> Result<Arc<ModelGateway>> {
+    let harness = Arc::new(ModelGateway::new(cfg)?);
 
     {
         let harness = harness.clone();
         registry.register_fn(
-            "deepseek_chat",
-            "Send a single prompt to the active chat model (DeepSeek cloud or local Ollama/OpenAI-compatible) with no tools and return its reply.",
+            "gateway_chat",
+            "Send a single prompt to the active chat model through the universal gateway (any OpenAI-compatible provider or local Ollama/llama.cpp) with no tools and return its reply.",
             object_schema(
                 json!({
                     "prompt": {"type": "string"},
@@ -2311,8 +2319,8 @@ pub fn register(registry: &Arc<ToolRegistry>, cfg: HarnessConfig) -> Result<Arc<
     let weak: Weak<ToolRegistry> = Arc::downgrade(registry);
     let harness_for_tool = harness.clone();
     registry.register_fn(
-        "deepseek_agent",
-        "Run the tool-calling coding agent on `task`. The model can call any registered MCP tool (filesystem, web, shell, freefall_*, agent_*, schedule_*) and returns the final answer plus the tool steps it took. Uses DeepSeek cloud or a local Ollama/OpenAI-compatible model.",
+        "gateway_agent",
+        "Run the tool-calling coding agent on `task` using the active gateway provider. The model can call any registered MCP tool (filesystem, web, shell, freefall_*, agent_*, schedule_*) and returns the final answer plus the tool steps it took. Works with any configured OpenAI-compatible provider or local model.",
         object_schema(
             json!({
                 "task": {"type": "string", "description": "The task for the agent"},
@@ -2368,6 +2376,9 @@ pub fn register(registry: &Arc<ToolRegistry>, cfg: HarnessConfig) -> Result<Arc<
             }
         },
     );
+    registry
+        .register_alias("deepseek_chat", "gateway_chat")
+        .register_alias("deepseek_agent", "gateway_agent");
 
     Ok(harness)
 }

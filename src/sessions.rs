@@ -1,5 +1,4 @@
-//! Persistent session records and the DeepSeek Harness session query/control
-//! tools: `list_session`, `list_workspace`, `session_search`, `session_trace`,
+//! Persistent session records and the session query/control tools: `list_session`, `list_workspace`, `session_search`, `session_trace`,
 //! `session_event_read`, `session_event_search`, `session_event_trace` and
 //! `session_send_message`.
 //!
