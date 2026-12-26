@@ -1,0 +1,12 @@
+PASS Approval: nothing runs before a decision | requests=1
+PASS Approval: Approve once runs the tool and finishes the turn | Wrote 7 bytes to approved.txt
+PASS Approval: each action asks again and Deny blocks it | approval denied: denied by user
+PASS Approval: closing the dialog denies | approval denied: denied by user
+PASS Approval: two actions are decided separately | 
+PASS Approval: Escape denies | approval denied: denied by user (Escape)
+PASS Approval: closing the app does not run the tool | 
+PASS UI-11 drafts are never sent by switching | 
+PASS UI-11 restored draft is sent alone | ['IDEA_ONE_SENT']
+PASS UI-11 second draft keeps its own text | ['IDEA_TWO_SENT']
+PASS Approval: configured ask-every-time beats saved preferences | asked=True
+0 failed checks []

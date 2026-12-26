@@ -1,0 +1,16 @@
+FAIL E2E-01 concurrent recall | 0/20 iterations
+FAIL E2E-02 2 writers | acked=2 recalled=1 tool_protocol=True tokens=70 0.54s
+FAIL E2E-02 4 writers | acked=4 recalled=1 tool_protocol=True tokens=126 0.54s
+FAIL E2E-02 8 writers | acked=8 recalled=1 tool_protocol=True tokens=238 0.55s
+FAIL E2E-02 16 writers | acked=16 recalled=1 tool_protocol=True tokens=462 1.61s
+FAIL E2E-03a 60 turns under budget keep the objective | projection=81
+FAIL E2E-03b 100 turns with compaction | compactions=180 objective=False correction=False projection=3 history=200 messages=200
+FAIL E2E-10 divergent legacy projection repaired | ['BASE', 'KEPT_AFTER', 'FOLLOWUP']
+PASS E2E-10 pre-context schema loads | 11 messages
+PASS E2E-06 killed writer leaves a usable session | ['user', 'assistant', 'user']
+FAIL MEM-21 undo keeps concurrent turns | foreign=0 own=0
+FAIL MEM-21 redo restores once | foreign=0 own=1
+FAIL MEM-19 live session sees external turns | foreign=0 own=1
+FAIL MEM-21 undo after compaction keeps history | messages=3
+PASS MEM-14 workspace isolation | requests=1
+12 failed checks ['E2E-01 concurrent recall', 'E2E-02 2 writers', 'E2E-02 4 writers', 'E2E-02 8 writers', 'E2E-02 16 writers', 'E2E-03a 60 turns under budget keep the objective', 'E2E-03b 100 turns with compaction', 'E2E-10 divergent legacy projection repaired', 'MEM-21 undo keeps concurrent turns', 'MEM-21 redo restores once', 'MEM-19 live session sees external turns', 'MEM-21 undo after compaction keeps history']

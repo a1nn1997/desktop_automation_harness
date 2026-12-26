@@ -1,0 +1,18 @@
+PASS E2E-01 concurrent recall | 20/20 iterations
+PASS E2E-02 2 writers | acked=2 recalled=2 tool_protocol=True tokens=70 0.54s
+PASS E2E-02 4 writers | acked=4 recalled=4 tool_protocol=True tokens=126 0.54s
+PASS E2E-02 8 writers | acked=8 recalled=8 tool_protocol=True tokens=238 0.55s
+PASS E2E-02 16 writers | acked=16 recalled=16 tool_protocol=True tokens=462 0.61s
+PASS E2E-03a 60 turns under budget keep the objective | projection=121
+PASS E2E-03b 100 turns with compaction | compactions=23 objective=True correction=True projection=10 history=200 messages=200
+PASS E2E-10 divergent legacy projection repaired | ['BASE', 'LOST_MIDDLE', 'KEPT_AFTER', 'FOLLOWUP']
+PASS E2E-10 pre-context schema loads | 11 messages
+PASS E2E-06 killed writer leaves a usable session | ['user', 'assistant', 'user']
+PASS MEM-21 undo keeps concurrent turns | foreign=1 own=0
+PASS MEM-21 redo restores once | foreign=1 own=1
+PASS MEM-19 live session sees external turns | foreign=1 own=1
+PASS MEM-21 undo after compaction keeps history | messages=10
+PASS MEM-14 workspace isolation | requests=1
+PASS E2E-08 model window switching | [(131072, True), (65536, True), (32768, True), (16384, True), (8192, True), (4096, True), (131072, True)]
+PASS E2E-08 oversized input is refused, not cut | exit=1 requests=0
+0 failed checks []

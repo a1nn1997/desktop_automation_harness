@@ -1,0 +1,3 @@
+352e7abc4524d38764c2ec1825601fd506b739d22b9e8cf5df79185f6d93ac6c  target/release/harness
+2393361b5bfa33681f0fe6fdc568788ebdee3b1fe7e4b376fdeec57824382fb2  target/release/harness-ui
+7d571c9b64a08e3168eabb66e81041fe4294dd34c9e1278a3114e8c98da38a3c  target/release/mcp-ide

@@ -1,0 +1,22 @@
+PASS CLI-10 run with an open silent pipe | 3.1s note: no piped input arrived, continuing with the prompt onl
+PASS CLI-10 -p with an open silent pipe | 3.0s note: no piped input arrived, continuing with the prompt onl
+PASS CLI-10 /dev/null adds no wait | 0.02s
+PASS CLI-10 piped input is kept | 
+PASS CLI-10 slow producer is read to the end | 
+PASS CLI-10 without a prompt stdin is awaited | 
+PASS CLI-10 redirected file | 
+PASS UI-12 two requests of four tokens | {"final_response_output_tokens": 4, "input_tokens": 20, "output_tokens": 8, "requests": 2, "tool_calls": 1, "total_tokens": 28}
+PASS UI-12 omitted final usage is not invented | {"final_response_output_tokens": null, "input_tokens": 10, "output_tokens": 4, "requests": 2, "tool_calls": 1, "total_tokens": 14}
+PASS Crash recovery: 200 random kills | acknowledged=97 killed=103 corrupt=0 lost=[]
+PASS Crash recovery: partial files are removed | seen during kills: 1
+PASS Subagents: finished result reaches the next message | started=True
+PASS Subagents: result is delivered once | 
+PASS Subagents: output is never a system message | 
+PASS Subagents: wait_agent reports a run that finished long ago, once | ['{\n  "agent": "side-task",\n  "description', '{\n  "completions": [\n    {\n      "agent"', '{\n  "completions": [],\n  "note": "No new']
+PASS Subagents: no orphan processes after exit | pid 416064
+PASS Images: 24 reads of 8 MB do not accumulate | RSS MB after 1/8/24 reads: 17/37/41, session file 116481 bytes
+PASS Images: an image over budget leaves a valid request, original kept | request=9620 bytes, invalid image parts=0 
+PASS Attachments: kept once in the conversation | 
+PASS Observability: events and metrics are emitted | missing=[]
+PASS Observability: logs contain no conversation text | 51743 bytes of debug log
+0 failed checks []

@@ -1,0 +1,16 @@
+/target
+**/*.rs.bk
+.mcp-ide/plans/
+.mcp-ide/current-plan.json
+mcp-ide.json
+
+# Local rollback binaries and tarballs (large, not source)
+/rollback/
+
+# Local caches, dependencies and environment files
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+.env
+.env.*

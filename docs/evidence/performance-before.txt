@@ -1,0 +1,11 @@
+MEM-18 turns=100 file=0.2MB resume+turn=0.03s peakRSS=24MB ok=True
+MEM-18 turns=1000 file=1.9MB resume+turn=0.14s peakRSS=34MB ok=True
+MEM-18 turns=5000 file=9.2MB resume+turn=0.61s peakRSS=130MB ok=True
+MEM-10 (turn, RSS MB, fds, threads) [(100, 27, 9, 21), (200, 44, 9, 21), (300, 60, 9, 21), (400, 76, 9, 21)]
+E2E-08 window=131072 exit=0 est_request=14383 fits=True messages=81 objective=False history=124 compactions=0 ''
+E2E-08 window=65536 exit=0 est_request=14193 fits=True messages=81 objective=False history=126 compactions=0 ''
+E2E-08 window=32768 exit=0 est_request=14002 fits=True messages=81 objective=False history=128 compactions=0 ''
+E2E-08 window=16384 exit=0 est_request=8970 fits=True messages=27 objective=False history=130 compactions=1 ''
+E2E-08 window=8192 exit=0 est_request=6425 fits=True messages=16 objective=False history=132 compactions=4 ''
+E2E-08 window=4096 exit=0 est_request=2957 fits=True messages=13 objective=False history=134 compactions=7 ''
+E2E-08 window=131072 exit=0 est_request=6159 fits=True messages=15 objective=False history=136 compactions=7 ''

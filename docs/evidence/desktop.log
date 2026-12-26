@@ -1,0 +1,8 @@
+PASS E2E-04 new session starts empty | provider saw ['MESSAGE_FOR_B']
+PASS E2E-04 payload excludes the other draft | requests=1
+PASS E2E-04 drafts are never auto-submitted | 
+PASS E2E-04 returning to A restores its draft | ['SESSION_A first', 'UNSENT_ONLY_A_SENT']
+PASS E2E-05 open UI session sees CLI turns | [1, 1, 1, 1]
+PASS E2E-05 both applications use equivalent context | cli=9 ui=11 messages
+PASS E2E-05 history has every turn once | 
+0 failed checks []

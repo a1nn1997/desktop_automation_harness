@@ -1,0 +1,61 @@
+{
+  "workspace_root": null,
+  "data_dir": null,
+  "http_addr": "127.0.0.1:8788",
+  "http_token": null,
+  "shell_enabled": true,
+  "hotkeys": {
+    "open_code_plan": "Ctrl+Alt+P"
+  },
+  "web": {
+    "provider": null,
+    "timeout_secs": 30,
+    "max_fetch_chars": 40000,
+    "user_agent": "mcp-ide/0.1 (+https://github.com/mcp-ide)",
+    "ddg_endpoint": "https://html.duckduckgo.com/html/"
+  },
+  "harness": {
+    "api_key": null,
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "request_timeout_secs": 120,
+    "max_steps": 16,
+    "max_tokens": null,
+    "auto_discover_local": true,
+    "local_urls": [],
+    "reasoning_effort": null
+  },
+  "freefall": {
+    "enabled": true,
+    "command": "freefall",
+    "args": [
+      "mcp"
+    ],
+    "http_url": null,
+    "token": null,
+    "port": 8765,
+    "env": {},
+    "auto_discover": true
+  },
+  "agents": {
+    "program": "opencode",
+    "use_opencode_flags": true,
+    "args": [],
+    "default_model": null,
+    "default_agent": null,
+    "max_concurrent": 4,
+    "auto_approve": false,
+    "timeout_secs": 1800
+  },
+  "skills": {
+    "custom_dirs": [],
+    "dsh_home": null,
+    "agents_home": null,
+    "bundled_dir": null,
+    "catalog_description_max_length": 500
+  },
+  "plugins": {
+    "custom_dirs": [],
+    "market_indexes": []
+  }
+}

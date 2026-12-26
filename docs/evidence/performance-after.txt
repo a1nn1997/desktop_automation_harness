@@ -1,0 +1,12 @@
+MEM-18 turns=100 file=0.2MB resume+turn=0.04s peakRSS=24MB ok=True
+MEM-18 turns=1000 file=1.9MB resume+turn=0.17s peakRSS=46MB ok=True
+MEM-18 turns=5000 file=9.5MB resume+turn=0.76s peakRSS=152MB ok=True
+MEM-10 (turn, RSS MB, fds, threads) [(100, 42, 9, 21), (200, 50, 9, 21), (300, 62, 9, 21), (400, 70, 9, 21)]
+E2E-08 window=131072 exit=0 est_request=18751 fits=True messages=123 objective=True history=124 compactions=0 ''
+E2E-08 window=65536 exit=0 est_request=18777 fits=True messages=125 objective=True history=126 compactions=0 ''
+E2E-08 window=32768 exit=0 est_request=18803 fits=True messages=127 objective=True history=128 compactions=0 ''
+E2E-08 window=16384 exit=0 est_request=8511 fits=True messages=16 objective=True history=130 compactions=1 ''
+E2E-08 window=8192 exit=0 est_request=5555 fits=True messages=10 objective=True history=132 compactions=2 ''
+E2E-08 window=4096 exit=0 est_request=2800 fits=True messages=4 objective=True history=134 compactions=3 ''
+E2E-08 window=131072 exit=0 est_request=6002 fits=True messages=6 objective=True history=136 compactions=3 ''
+E2E-08 oversized input exit 1 requests 0 message is too large for the model context: about 25010 tokens, but only 2348 of the 7680 token input budget are free after instructions and tools. Shorten it, put the content in a workspace file, or raise harness.context_window_tokens / harness.context_input_ marker cut: []

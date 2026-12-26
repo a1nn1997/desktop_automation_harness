@@ -1,0 +1,68 @@
+[package]
+name = "mcp-ide"
+version = "0.1.0"
+edition = "2021"
+description = "Unified MCP IDE: MCP gateway for DeepSeek Harness, Freefall, web, filesystem and subagent tools"
+license = "MIT"
+default-run = "harness"
+
+[lib]
+name = "mcp_ide"
+path = "src/lib.rs"
+
+[[bin]]
+name = "harness"
+path = "src/bin/harness.rs"
+
+[[bin]]
+name = "mcp-ide"
+path = "src/bin/mcp-ide.rs"
+
+[[bin]]
+name = "harness-ui"
+path = "src/bin/harness-ui.rs"
+
+[features]
+# The native desktop UI (egui/eframe) is on by default so `cargo build` and
+# `harness-ui` give the full chat + IDE app. Build with `--no-default-features`
+# for a headless MCP gateway/CLI on machines without X11/Wayland/GL packages.
+default = ["ui"]
+ui = ["dep:eframe"]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "form", "tokio", "query"] }
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+futures = "0.3"
+percent-encoding = "2"
+regex = "1"
+ring = "0.17"
+rustyline = "17"
+encoding_rs = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "charset", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "process", "sync", "time", "net", "signal", "fs"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+eframe = { version = "0.32", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+chrono-tz = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true

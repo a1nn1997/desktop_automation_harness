@@ -1,0 +1,15 @@
+permission mode set to default.
+Resumed session ses-87e39a0c-df3 ("BASE xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 6 messages).
+Ann Harness 0.1.0 — local MCP IDE CLI
+  workspace : /tmp/tmpgncf1tcl/ws
+  model     : fixture @ http://127.0.0.1:39283/v1 (OpenAI-compatible (local))
+  tools     : 93   skills: 27   plugins: 0   freefall: not connected   agents: opencode   hotkey: Ctrl+Alt+P
+  Type /help for commands, /quit to exit. Chat naturally to use tools; /model switches models.
+harness> Compaction failed: DSH compaction failed [summary]: manual compaction could not produce a smaller summary Action: Check the configured Harness provider endpoint/model and the installed @deepseek-ai packages, or select compaction_backend "native" / "auto".
+harness> bye
+
+[(0, True, ['user', 'assistant', 'user', 'assistant', 'user'])]
+GENUINE {'backend': 'deepseek-harness', 'package_version': '0.3.0-rc.4', 'remote_id': 'bdc3617b-6ff9-4fcc-aef0-2e0c9ee6e170', 'fallback_reason': None, 'before_tokens': 3123, 'after_tokens': 2160, 'source_range': {'start': 1, 'end': 4}, 'retained_range': {'start': 5, 'end': 6}}
+summary request tools: [0]
+next request: [('user', 'ange="1..4" compaction-id="cmp-69b2b46cdad54f13a0e8620e8bc7fc5e">\nSUMMARY keeps BASE goal\n</compacted-summary>'), ('user', 'tail')] 8
+helpers: 0

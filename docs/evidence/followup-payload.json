@@ -1,0 +1,43 @@
+[
+  {
+    "test": "E2E-01",
+    "messages": [
+      {
+        "content": "BASE_001",
+        "role": "user"
+      },
+      {
+        "content": "reply to BASE_001",
+        "role": "assistant"
+      },
+      {
+        "content": "SEQ_111",
+        "role": "user"
+      },
+      {
+        "content": "reply to SEQ_111",
+        "role": "assistant"
+      },
+      {
+        "content": "CONC_AAA",
+        "role": "user"
+      },
+      {
+        "content": "reply to CONC_AAA",
+        "role": "assistant"
+      },
+      {
+        "content": "CONC_BBB",
+        "role": "user"
+      },
+      {
+        "content": "reply to CONC_BBB",
+        "role": "assistant"
+      },
+      {
+        "content": "FOLLOWUP",
+        "role": "user"
+      }
+    ]
+  }
+]

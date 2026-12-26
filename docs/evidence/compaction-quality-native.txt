@@ -1,0 +1,25 @@
+run 1: backend=native package=None 0s source={'start': 1, 'end': 16} tokens 2821->2415 facts 6/6 missing=[] stale_instruction=False history=18 messages
+   summary:
+     Rust native context checkpoint (focus: goals, constraints, decisions, paths, failures and corrections)
+     
+     active goals / priorities / requests:
+     - [#1 goal/request user] Goal: migrate the billing service from MySQL to PostgreSQL 16 before the March 14 release.
+     
+     constraints / corrections:
+     - [#3 goal/request user] Constraint: never modify anything under legacy/reports, the finance team depends on it.
+     - [#7 goal/request user] Correction: do not use pgloader, it mangled our JSON columns.
+     
+     failures / errors:
+     - [#9 goal/request user] The first dry run failed with error E4417 on the invoices table because of duplicate keys.
+     
+     corrections / updates:
+     - [#7 goal/request user] Use a custom COPY script in tools/copy_tables.py instead.
+     
+     paths / files / references:
+     - [#3 goal/request user] path `legacy/reports`
+     - [#4 assistant assistant] Noted, legacy/reports stays untouched.
+     
+     other requests:
+     - [#5 goal/request user] Use pgloader for the bulk copy.
+     - [#11 goal/request user] Still open: the customers_audit trigger has not been ported yet.
+TOTAL backend=native model=none runs=1/1 facts=6/6 answers=0/0 stale=0
