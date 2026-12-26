@@ -33,7 +33,7 @@ impl Default for WebConfig {
             provider: None,
             timeout_secs: 30,
             max_fetch_chars: 40_000,
-            user_agent: "mcp-ide/0.1 (+https://github.com/mcp-ide)".into(),
+            user_agent: "ann-harness/0.2".into(),
             ddg_endpoint: "https://html.duckduckgo.com/html/".into(),
             allow_private_addresses: false,
         }

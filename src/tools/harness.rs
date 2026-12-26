@@ -56,13 +56,10 @@ pub struct HarnessConfig {
     /// Target occupancy fraction after compaction (default 0.60).
     #[serde(default)]
     pub context_target_ratio: Option<f64>,
-    /// Compaction backend: `node-bridge`, `native` or `auto`.
+    /// Compaction backend: `auto` (default) or `native`; legacy backend names map to native.
     #[serde(default)]
     pub compaction_backend: Option<String>,
     /// Optional directory containing the JS compaction bridge packages.
-    /// Legacy config key `node_bridge_root` is accepted as an alias.
-    #[serde(default, alias = "node_bridge_root")]
-    pub node_bridge_root: Option<String>,
     /// Explicit image-input capability override for the configured model.
     /// `None` uses the conservative built-in model-family classifier; set
     /// `true` for a custom/local vision endpoint or `false` to force explicit
@@ -102,7 +99,6 @@ impl Default for HarnessConfig {
             context_threshold_ratio: None,
             context_target_ratio: None,
             compaction_backend: None,
-            node_bridge_root: None,
             vision_capable: None,
             opencode_api_key: None,
             sarvam_api_key: None,

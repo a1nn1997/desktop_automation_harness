@@ -24,6 +24,7 @@ pub(crate) enum PresetProvider {
 }
 
 impl PresetProvider {
+    #[cfg_attr(not(feature = "ui"), allow(dead_code))]
     pub(crate) fn label(self) -> &'static str {
         match self {
             PresetProvider::Ollama => "Ollama",
@@ -44,6 +45,7 @@ impl PresetProvider {
 }
 
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(feature = "ui"), allow(dead_code))]
 pub(crate) struct ModelPreset {
     pub id: &'static str,
     pub label: &'static str,
@@ -688,12 +690,13 @@ pub(crate) fn resolve_model_preset(name: &str) -> Result<&'static ModelPreset> {
     }
     find_model_preset(name).ok_or_else(|| {
         anyhow::anyhow!(
-            "unknown model preset `{}`. Use any model from `opencode models` (for example qwen, gemma, phi, deepseek-flash, deepseek-flash-fast, gpt-6-luna, big-pickle or sarvam/gemma4)",
+            "unknown model preset `{}`. Run `harness models` to list provider models, or use any OpenAI-compatible model id with a custom endpoint.",
             name.trim()
         )
     })
 }
 
+#[cfg_attr(not(feature = "ui"), allow(dead_code))]
 pub(crate) fn models_for_provider(provider: PresetProvider) -> Vec<String> {
     MODEL_PRESETS
         .iter()

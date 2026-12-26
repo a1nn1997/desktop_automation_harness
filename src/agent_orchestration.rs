@@ -1,5 +1,5 @@
-//! Agent orchestration: fork subagents (OpenCode CLI or any custom command),
-//! track them, stream their output into a shared buffer, cancel or await them.
+//! Agent orchestration: fork subagents with any configured command (by default
+//! the local `harness run` CLI), track them, cancel or await them.
 
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -24,17 +24,18 @@ const TAIL_CHARS: usize = 4_000;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AgentConfig {
-    /// Executable used for forked agents (default: the OpenCode CLI).
+    /// Executable used for forked agents (default: `harness`).
     pub program: String,
-    /// Use OpenCode's `run --format json` flags. Set to false to invoke
-    /// `program` with `args` followed by the prompt (custom scripts, tests).
+    /// Compatibility mode for OpenCode-compatible CLIs using `run --format json`
+    /// flags. Disabled by default: generic mode invokes `program` with `args`
+    /// followed by the prompt.
     pub use_opencode_flags: bool,
-    /// Extra arguments placed before the prompt.
+    /// Arguments placed before the prompt in generic mode.
     pub args: Vec<String>,
     pub default_model: Option<String>,
     pub default_agent: Option<String>,
     pub max_concurrent: usize,
-    /// Pass `--auto` to OpenCode (auto-approve permissions).
+    /// Pass `--auto` in legacy JSON-flag mode (auto-approve permissions).
     pub auto_approve: bool,
     pub timeout_secs: u64,
 }
@@ -42,9 +43,9 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
-            program: "opencode".into(),
-            use_opencode_flags: true,
-            args: Vec::new(),
+            program: "harness".into(),
+            use_opencode_flags: false,
+            args: vec!["run".into()],
             default_model: None,
             default_agent: None,
             max_concurrent: 4,
@@ -229,8 +230,8 @@ impl AgentManager {
             if let Some(agent) = req.agent.as_deref().or(self.cfg.default_agent.as_deref()) {
                 cmd.arg("--agent").arg(agent);
             }
-            // Always name the session: without a title OpenCode asks the model
-            // to invent one, which is a second paid request per agent.
+            // Always name the session in legacy JSON-flag mode so compatible
+            // CLIs do not spend an extra model request inventing a title.
             cmd.arg("--title").arg(session_title(req));
             if self.cfg.auto_approve {
                 cmd.arg("--auto");
@@ -728,8 +729,8 @@ fn tail_chars(s: &str, max: usize) -> String {
     s.chars().skip(count - max).collect()
 }
 
-/// Extract the final assistant text from OpenCode's `--format json` output when
-/// present; otherwise return the raw tail.
+/// Extract the final assistant text from JSON-lines CLI output when present;
+/// otherwise return the raw tail.
 pub fn summarize_agent_output(raw: &str) -> String {
     let mut last_text: Option<String> = None;
     for line in raw.lines() {
@@ -776,14 +777,14 @@ pub fn register_tools(registry: &Arc<ToolRegistry>, manager: Arc<AgentManager>) 
         let manager = manager.clone();
         registry.register_fn(
             "agent_fork",
-            "Fork a subagent (OpenCode CLI by default) on a prompt, optionally in its own git worktree or subdirectory. Waits for completion by default and returns the result; set `wait=false` to poll with agent_status. Runs can be cancelled with agent_cancel.",
+            "Fork a subagent with the configured command (default `harness run`) on a prompt, optionally in its own git worktree or subdirectory. Waits for completion by default and returns the result; set `wait=false` to poll with agent_status. Runs can be cancelled with agent_cancel.",
             object_schema(
                 json!({
                     "prompt": {"type": "string", "description": "Task for the forked agent"},
                     "name": {"type": "string", "description": "Optional label stored with the run"},
-                    "title": {"type": "string", "description": "Optional session title (OpenCode)"},
+                    "title": {"type": "string", "description": "Optional session title"},
                     "model": {"type": "string", "description": "Model reference, e.g. provider/model"},
-                    "agent": {"type": "string", "description": "Agent name to run (OpenCode --agent)"},
+                    "agent": {"type": "string", "description": "Optional agent preset or role name"},
                     "directory": {"type": "string", "description": "Workspace-relative working directory"},
                     "worktree": {"type": ["boolean", "string"], "description": "true for an auto-named git worktree, or a worktree name"},
                     "wait": {"type": "boolean", "description": "Wait for completion (default true)"},
@@ -930,6 +931,7 @@ mod tests {
         AgentConfig {
             program: script.display().to_string(),
             use_opencode_flags: false,
+            args: Vec::new(),
             ..Default::default()
         }
     }
@@ -969,6 +971,7 @@ mod tests {
         let cfg = AgentConfig {
             program: script.display().to_string(),
             use_opencode_flags: false,
+            args: Vec::new(),
             ..Default::default()
         };
         let manager = AgentManager::new(cfg, dir.path());
@@ -996,6 +999,7 @@ mod tests {
         let cfg = AgentConfig {
             program: script.display().to_string(),
             use_opencode_flags: false,
+            args: Vec::new(),
             timeout_secs: 1,
             ..Default::default()
         };
@@ -1019,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    fn opencode_sessions_always_get_a_local_title() {
+    fn default_subagent_uses_harness_run_and_legacy_json_mode_gets_a_title() {
         let mut req = AgentRequest::new("\n--fix the parser\nmore");
         assert_eq!(session_title(&req), "fix the parser");
         req.name = Some("parser".into());
@@ -1027,7 +1031,25 @@ mod tests {
         req.title = Some("Fix it".into());
         assert_eq!(session_title(&req), "Fix it");
 
-        let manager = AgentManager::new(AgentConfig::default(), "/tmp");
+        let default_cfg = AgentConfig::default();
+        assert_eq!(default_cfg.program, "harness");
+        assert_eq!(default_cfg.args, vec!["run"]);
+        assert!(!default_cfg.use_opencode_flags);
+        let manager = AgentManager::new(default_cfg, "/tmp");
+        let cmd = manager.build_command(&AgentRequest::new("hi"), "/tmp".as_ref(), None);
+        let args: Vec<_> = cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_str().unwrap())
+            .collect();
+        assert_eq!(args, vec!["run", "hi"]);
+
+        let legacy = AgentConfig {
+            program: "opencode".into(),
+            use_opencode_flags: true,
+            ..Default::default()
+        };
+        let manager = AgentManager::new(legacy, "/tmp");
         let cmd = manager.build_command(&AgentRequest::new("hi"), "/tmp".as_ref(), None);
         let args: Vec<_> = cmd
             .as_std()
@@ -1061,6 +1083,7 @@ mod tests {
         let cfg = AgentConfig {
             program: script.display().to_string(),
             use_opencode_flags: false,
+            args: Vec::new(),
             ..Default::default()
         };
         let manager = AgentManager::new(cfg, dir.path());
@@ -1144,6 +1167,7 @@ mod tests {
         let cfg = AgentConfig {
             program: path.display().to_string(),
             use_opencode_flags: false,
+            args: Vec::new(),
             max_concurrent: 16,
             ..Default::default()
         };

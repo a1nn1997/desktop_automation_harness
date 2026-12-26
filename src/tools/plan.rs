@@ -1,4 +1,4 @@
-//! MCP tools exposing the `open_code_plan` command and saved plans.
+//! MCP tools exposing structured implementation plans.
 
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ pub fn register(registry: &Arc<ToolRegistry>, plans: Arc<PlanCommand>, hotkey: S
         let hotkey = hotkey.clone();
         registry.register_fn(
             "open_code_plan",
-            "Execute the IDE `open_code_plan` command: create a new structured implementation plan in `.mcp-ide/plans/`, mark it as the current plan and return it. In the desktop UI the same command is bound to a hotkey.",
+            "Create a new structured implementation plan in `.harness/plans/`, mark it as the current plan and return it. In the desktop UI the same command is bound to a hotkey.",
             object_schema(
                 json!({
                     "topic": {"type": "string", "description": "Short title/goal of the plan"},
@@ -59,7 +59,7 @@ pub fn register(registry: &Arc<ToolRegistry>, plans: Arc<PlanCommand>, hotkey: S
                     match plans.current() {
                         Some(plan) => Ok(CallToolResult::json(&plan)),
                         None => Ok(CallToolResult::error(
-                            "No current code plan. Run open_code_plan (Ctrl+Alt+P in the UI) first.",
+                            "No current code plan. Ask Harness to create a plan (Ctrl+Alt+P in the UI) first.",
                         )),
                     }
                 }

@@ -23,11 +23,11 @@ pub struct ServerInfo {
 impl Default for ServerInfo {
     fn default() -> Self {
         Self {
-            name: "mcp-ide".into(),
+            name: "ann-harness".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             instructions: Some(
-                "Unified IDE tool gateway: filesystem, web, shell, model gateway, subagents, \
-                 Freefall desktop control, scheduled tasks and code plans."
+                "Ann Harness tool gateway: filesystem, web, shell, universal model gateway, \
+                 subagents, optional desktop-control connectors, scheduled tasks and plans."
                     .into(),
             ),
         }
@@ -261,7 +261,7 @@ pub mod http {
             .unwrap_or_default();
         if !is_loopback_host(&host) && bearer_token.is_none() {
             anyhow::bail!(
-                "refusing to expose the MCP HTTP server on non-loopback address `{addr}` without `http_token` (set MCP_IDE_HTTP_TOKEN or http_token in config)"
+                "refusing to expose the MCP HTTP server on non-loopback address `{addr}` without `http_token` (set HARNESS_HTTP_TOKEN or http_token in config)"
             );
         }
         let listener = tokio::net::TcpListener::bind(addr).await?;

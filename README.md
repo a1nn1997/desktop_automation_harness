@@ -33,16 +33,17 @@ model provider     + MCP connectors
 
 | Area | What is included |
 | --- | --- |
-| Model gateway | OpenAI-compatible Chat Completions client, streaming responses, provider model discovery, automatic local Ollama discovery, built-in presets for Ollama, OpenCode Go, OpenCode and Sarvam AI, arbitrary custom base URL/API key/model |
+| Model gateway | OpenAI-compatible Chat Completions client, streaming responses, provider model discovery, automatic local Ollama discovery, optional convenience presets, arbitrary custom base URL/API key/model |
 | HTTP API | `POST /mcp` JSON-RPC, `GET /health`, `GET /v1/models`, `POST /v1/chat/completions` (non-streaming) |
 | MCP | stdio server, stateless streamable HTTP server, MCP client/proxy for downstream connectors, resources and tool catalog |
 | Workspace tools | sandboxed `read_file`/`write_file`/`edit_file`/`list_dir`/`grep`, extended `read`/`write`/`edit`/`read_image`/`glob`/`apply_patch`, shell, background jobs, persistent terminals |
 | Web | `web_fetch` with readable-text extraction, `web_search` via Brave, Tavily or DuckDuckGo HTML |
-| Agent runtime | streaming chat, tool-calling loop, subagents, worktrees, code mode (`run_code`), multi-step workflows, cancellation and structured terminal outcomes |
+| Agent runtime | streaming chat, tool-calling loop, configurable subagents (default `harness run`), worktrees, code mode (`run_code`), multi-step workflows, cancellation and structured terminal outcomes |
 | Safety | permission modes, central tool boundary, scoped one-shot approvals, audit log, fail-closed policy checks, lifecycle hooks |
 | Recovery | checkpoint and rollback for files and conversations, atomic session persistence, cross-process session locking, idempotent turn finalization |
 | Automation | persistent scheduled tasks with RFC 5545 recurrence, projects, kanban work items, design studio, co-work runs, goals and team tasks |
 | Extensibility | local plugin manifests, plugin marketplace indexes, skills (`SKILL.md`), custom shell tools, MCP connectors, imported MCP configs |
+| Compaction | built-in deterministic compactor with recoverable history, cancellation, injection-safe checkpoint framing and automatic budget enforcement |
 | Desktop | native egui/eframe app with chat, trajectory, tools, skills, plugins, connectors, automation, code review, projects, work, co-work and design surfaces |
 
 ## Install and build
@@ -83,9 +84,9 @@ harness run "Explain Cargo.toml"
 
 If no endpoint is configured, Harness probes common local OpenAI-compatible ports (`11434`, `11435`, `11436`) when auto-discovery is enabled. Set `harness.auto_discover_local: false` to disable probing.
 
-Provider-specific variables are optional conveniences: `OPENCODE_API_KEY` for OpenCode presets, `SARVAM_API_KEY` for Sarvam AI presets, `OLLAMA_HOST`/`OLLAMA_BASE_URL` for Ollama, and legacy `DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL`/`DEEPSEEK_MODEL` for DeepSeek cloud. Canonical `HARNESS_*` variables take precedence.
+Canonical `HARNESS_*` variables take precedence. Optional provider convenience variables (`OPENCODE_API_KEY`, `SARVAM_API_KEY`, `OLLAMA_HOST`, `OLLAMA_BASE_URL`) and legacy aliases remain accepted for existing deployments.
 
-Configuration is JSON, searched in this order: `--config`, `./mcp-ide.json`, `./.mcp-ide/config.json`, `$XDG_CONFIG_HOME/mcp-ide/config.json`, `~/.config/mcp-ide/config.json`. See `mcp-ide.example.json`.
+Configuration is JSON, searched in this order: `--config`, `./harness.json`, `./.harness/config.json`, `$XDG_CONFIG_HOME/ann-harness/config.json`, `~/.config/ann-harness/config.json`, followed by legacy `mcp-ide.json`, `.mcp-ide/config.json` and `mcp-ide` config paths. See `harness.example.json`.
 
 ## Universal HTTP gateway
 
@@ -116,7 +117,7 @@ curl http://127.0.0.1:8788/v1/chat/completions \
   }'
 ```
 
-Security: the server refuses non-loopback binding without `http_token` / `MCP_IDE_HTTP_TOKEN`. When a token is configured, `/mcp`, `/v1/models` and `/v1/chat/completions` require `Authorization: Bearer <token>`. `/health` is open.
+Security: the server refuses non-loopback binding without `http_token` / `HARNESS_HTTP_TOKEN`. When a token is configured, `/mcp`, `/v1/models` and `/v1/chat/completions` require `Authorization: Bearer <token>`. `/health` is open. `HARNESS_HTTP_ADDR` and `HARNESS_HTTP_TOKEN` override the config file.
 
 ## CLI
 
@@ -161,7 +162,7 @@ Use Ann Harness from any MCP client over stdio:
 }
 ```
 
-Or connect over HTTP to `http://127.0.0.1:8788/mcp` with optional bearer authentication. Tools include filesystem, shell, web, gateway chat/agent, subagent orchestration, scheduling, project/work management, design, MCP connector proxying and optional Freefall desktop control. `gateway_chat` and `gateway_agent` are the canonical gateway tools; `deepseek_chat` and `deepseek_agent` remain compatibility aliases.
+Or connect over HTTP to `http://127.0.0.1:8788/mcp` with optional bearer authentication. Tools include filesystem, shell, web, gateway chat/agent, subagent orchestration, scheduling, project/work management, design, MCP connector proxying and optional Freefall desktop control. `gateway_chat` and `gateway_agent` are the canonical gateway tools; legacy tool names remain compatibility aliases.
 
 ## Governance and safety
 
@@ -175,7 +176,7 @@ Or connect over HTTP to `http://127.0.0.1:8788/mcp` with optional bearer authent
 ## Sessions, skills and plugins
 
 - Sessions persist as JSON under `<data_dir>/sessions/` with cross-process locking, monotonic revisions, atomic writes and idempotent finalization.
-- Skills are discovered from `.harness/skills`, `.agents/skills`, `~/.harness/skills`, `~/.agents/skills`, custom roots and plugins. Format: `SKILL.md` or flat `.md` with YAML frontmatter (`name`, `description`, optional `whenToUse`, `metadata`, `disable-model-invocation`, `user-invocable`). Legacy `.dsh/skills` roots remain readable.
+- Skills are discovered from `.harness/skills`, `.agents/skills`, `~/.harness/skills`, `~/.agents/skills`, custom roots and plugins. Format: `SKILL.md` or flat `.md` with YAML frontmatter (`name`, `description`, optional `whenToUse`, `metadata`, `disable-model-invocation`, `user-invocable`). Legacy skill-root aliases remain readable.
 - Plugins are local directories with `plugin.json` providing tools, skills, slash commands and system-prompt guidance. Installed bundles, workspace plugins, custom directories and marketplace indexes are supported.
 - MCP connectors support stdio and HTTP, persist in `<data_dir>/connectors.json`, and expose upstream tools/resources through the same tool registry and policy boundary.
 - Scheduling uses RFC 5545 recurrence rules with timezone-aware `DTSTART`/`RRULE`, pause/resume/edit/run-now, conflict checks and persistent storage.
@@ -190,15 +191,14 @@ Or connect over HTTP to `http://127.0.0.1:8788/mcp` with optional bearer authent
 | `HARNESS_REASONING_EFFORT` | Optional reasoning effort field (`none` is default for local endpoints) |
 | `HARNESS_VISION_CAPABLE` | Override image-input capability detection (`true`/`false`) |
 | `HARNESS_CONTEXT_WINDOW`, `HARNESS_CONTEXT_BUDGET`, `HARNESS_CONTEXT_OUTPUT_RESERVE` | Explicit context capacity controls |
-| `HARNESS_COMPACTION_BACKEND` | `auto` (default), `native` or optional `node-bridge` |
-| `HARNESS_NODE_BRIDGE_ROOT` | Optional package root for the Node.js compaction bridge |
-| `MCP_IDE_CONFIG`, `MCP_IDE_WORKSPACE`, `MCP_IDE_DATA_DIR`, `MCP_IDE_HTTP_ADDR`, `MCP_IDE_HTTP_TOKEN` | Core runtime settings |
+| `HARNESS_COMPACTION_BACKEND` | `auto` (default) or `native`; both use the built-in compactor, legacy backend names map to native |
+| `HARNESS_CONFIG`, `HARNESS_WORKSPACE`, `HARNESS_DATA_DIR`, `HARNESS_HTTP_ADDR`, `HARNESS_HTTP_TOKEN` | Core runtime settings |
+| `HARNESS_AGENT_BIN` | Executable used for forked subagents (default `harness`, args `run`) |
 | `BRAVE_API_KEY`, `TAVILY_API_KEY` | Web search providers; falls back to DuckDuckGo HTML |
-| `FREEFALL_BIN`, `FREEFALL_MCP_URL`, `FREEFALL_MCP_TOKEN`, `FREEFALL_PORT` | Optional Freefall MCP connector |
-| `OPENCODE_BIN` / `MCP_IDE_AGENT_BIN` | Optional external subagent executable |
+| `FREEFALL_BIN`, `FREEFALL_MCP_URL`, `FREEFALL_MCP_TOKEN`, `FREEFALL_PORT` | Optional desktop-control MCP connector |
 | `HARNESS_PLAN_MODE` | Start in plan mode when `1`/`true` |
 
-Legacy aliases accepted for compatibility include `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_API_KEY`, `HARNESS_DSH_ROOT`, `HARNESS_DSH_PACKAGE_ROOT` and `DSH_PACKAGE_ROOT`. New deployments should use the canonical `HARNESS_*` variables.
+Legacy aliases accepted for compatibility include `MCP_IDE_CONFIG`, `MCP_IDE_WORKSPACE`, `MCP_IDE_DATA_DIR`, `MCP_IDE_HTTP_ADDR`, `MCP_IDE_HTTP_TOKEN`, `MCP_IDE_AGENT_BIN`, `OPENCODE_BIN` and earlier provider/compaction variable names. New deployments should use the canonical `HARNESS_*` variables.
 
 ## Repository layout
 
@@ -225,7 +225,7 @@ src/
   ui_layer.rs, ui_layer/   egui desktop application
   bin/                      harness, harness-ui, mcp-ide
 docs/                       architecture, API, security, deployment and operations docs
-scripts/                    install, release, compaction bridge and verification helpers
+scripts/                    install, release and verification helpers
 tests/                      integration and reliability tests
 assets/                     application icon
 ```
@@ -248,7 +248,7 @@ assets/                     application icon
 - Ann Harness is a coding-agent workspace, not a full source-code editor. Its offline `lsp` tool is a text index rather than a language server.
 - The inbound HTTP gateway supports non-streaming Chat Completions only. Agent sessions stream from providers internally.
 - Anthropic and Gemini native API shapes are not implemented directly; use an OpenAI-compatible gateway in front of them.
-- The Node.js compaction bridge is optional and requires a separately installed compatible package set. The built-in native compactor works without Node.js.
+- Compaction uses the built-in deterministic Rust compactor; it is extractive rather than a model-generated abstractive summary and works offline.
 - HTTP MCP and the gateway API are stateless and do not provide server-initiated SSE streams.
 - Enterprise identity (SSO/OIDC/SAML/SCIM), tenant isolation and database-backed persistence are design targets, not shipped features.
 - The scheduler runs only while a Harness process (CLI, MCP server, HTTP server or desktop app) is running.

@@ -119,7 +119,8 @@ impl Config {
                 .and_then(|v| v.as_str())
                 .map(PathBuf::from)
                 .or_else(|| {
-                    std::env::var("MCP_IDE_DATA_DIR")
+                    std::env::var("HARNESS_DATA_DIR")
+                        .or_else(|_| std::env::var("MCP_IDE_DATA_DIR"))
                         .ok()
                         .filter(|v| !v.trim().is_empty())
                         .map(PathBuf::from)
@@ -131,7 +132,8 @@ impl Config {
                     .and_then(|v| v.as_str())
                     .map(PathBuf::from)
                     .or_else(|| {
-                        std::env::var("MCP_IDE_WORKSPACE")
+                        std::env::var("HARNESS_WORKSPACE")
+                            .or_else(|_| std::env::var("MCP_IDE_WORKSPACE"))
                             .ok()
                             .filter(|v| !v.trim().is_empty())
                             .map(PathBuf::from)
@@ -143,7 +145,12 @@ impl Config {
                     cwd.join(raw_ws)
                 };
                 let trusted = crate::hooks::workspace_is_trusted(&workspace, &effective_data_dir);
-                for name in ["mcp-ide.json", ".mcp-ide/config.json"] {
+                for name in [
+                    "mcp-ide.json",
+                    ".mcp-ide/config.json",
+                    "harness.json",
+                    ".harness/config.json",
+                ] {
                     let project_path = cwd.join(name);
                     if !project_path.is_file() || path.as_deref() == Some(project_path.as_path()) {
                         continue;
@@ -227,7 +234,7 @@ impl Config {
             user_config_paths()
                 .into_iter()
                 .find(|p| p.is_file())
-                .unwrap_or_else(|| home_dir().join(".config/mcp-ide/config.json"))
+                .unwrap_or_else(|| home_dir().join(".config/ann-harness/config.json"))
         })
     }
 
@@ -260,16 +267,16 @@ impl Config {
                 .filter(|v| !v.is_empty())
         };
 
-        if let Some(v) = env("MCP_IDE_WORKSPACE") {
+        if let Some(v) = env("HARNESS_WORKSPACE").or_else(|| env("MCP_IDE_WORKSPACE")) {
             self.workspace_root = Some(PathBuf::from(v));
         }
-        if let Some(v) = env("MCP_IDE_DATA_DIR") {
+        if let Some(v) = env("HARNESS_DATA_DIR").or_else(|| env("MCP_IDE_DATA_DIR")) {
             self.data_dir = Some(PathBuf::from(v));
         }
-        if let Some(v) = env("MCP_IDE_HTTP_ADDR") {
+        if let Some(v) = env("HARNESS_HTTP_ADDR").or_else(|| env("MCP_IDE_HTTP_ADDR")) {
             self.http_addr = v;
         }
-        if let Some(v) = env("MCP_IDE_HTTP_TOKEN") {
+        if let Some(v) = env("HARNESS_HTTP_TOKEN").or_else(|| env("MCP_IDE_HTTP_TOKEN")) {
             self.http_token = Some(v);
         }
         if let Some(v) = env("HARNESS_PERMISSION_MODE") {
@@ -301,9 +308,6 @@ impl Config {
         }
         if let Some(v) = env("HARNESS_COMPACTION_BACKEND") {
             self.harness.compaction_backend = Some(v);
-        }
-        if let Some(v) = env("HARNESS_NODE_BRIDGE_ROOT").or_else(|| env("HARNESS_DSH_ROOT")) {
-            self.harness.node_bridge_root = Some(v);
         }
         if let Some(v) = env("HARNESS_VISION_CAPABLE").or_else(|| env("HARNESS_VISION")) {
             match v.to_ascii_lowercase().as_str() {
@@ -342,7 +346,10 @@ impl Config {
             }
             self.harness.api_key = Some(v.to_string());
         }
-        if let Some(v) = env("OPENCODE_BIN").or_else(|| env("MCP_IDE_AGENT_BIN")) {
+        if let Some(v) = env("HARNESS_AGENT_BIN")
+            .or_else(|| env("MCP_IDE_AGENT_BIN"))
+            .or_else(|| env("OPENCODE_BIN"))
+        {
             self.agents.program = v;
         }
         if let Some(v) = env("FREEFALL_BIN") {
@@ -458,23 +465,29 @@ pub fn home_dir() -> PathBuf {
 }
 
 pub fn default_data_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(xdg).join("mcp-ide");
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".local").join("share"));
+    let canonical = base.join("ann-harness");
+    let legacy = base.join("mcp-ide");
+    // Keep using an existing legacy data directory so sessions do not disappear.
+    if !canonical.exists() && legacy.exists() {
+        return legacy;
     }
-    home_dir().join(".local").join("share").join("mcp-ide")
+    canonical
 }
 
 fn user_config_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        paths.push(PathBuf::from(xdg).join("mcp-ide").join("config.json"));
+        let base = PathBuf::from(xdg);
+        paths.push(base.join("ann-harness").join("config.json"));
+        paths.push(base.join("mcp-ide").join("config.json"));
     }
-    paths.push(
-        home_dir()
-            .join(".config")
-            .join("mcp-ide")
-            .join("config.json"),
-    );
+    let home = home_dir().join(".config");
+    paths.push(home.join("ann-harness").join("config.json"));
+    paths.push(home.join("mcp-ide").join("config.json"));
     paths
 }
 
@@ -511,6 +524,7 @@ fn strip_env_only_secrets(value: &mut serde_json::Value) {
         "HARNESS_API_KEY",
         "OPENCODE_API_KEY",
         "SARVAM_API_KEY",
+        "HARNESS_HTTP_TOKEN",
         "MCP_IDE_HTTP_TOKEN",
         "FREEFALL_MCP_TOKEN",
     ]

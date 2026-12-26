@@ -921,8 +921,8 @@ impl ChatSession {
 
     /// Summarize and replace the bounded model projection (`/compact`). The
     /// full ordered committed history in `self.context` remains recoverable.
-    /// Uses the configured compaction backend (`node-bridge`, `native` or
-    /// `auto`) and honors the session cancellation flag.
+    /// Uses the built-in compactor (`auto` or `native`; legacy backend names
+    /// map to native) and honors the session cancellation flag.
     pub async fn compact_with_options(
         &mut self,
         harness: &ModelGateway,
@@ -938,7 +938,6 @@ impl ChatSession {
             request_id: request_id
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("cmp-{}", uuid::Uuid::new_v4().simple())),
-            bridge_root_override: None,
         };
         let outcome = match context::compact_projection(
             &mut self.context,
@@ -1976,7 +1975,7 @@ fn default_system_prompt(workspace_root: Option<&Path>, tool_names: &[String]) -
         ""
     };
     format!(
-        "You are Harness, an agentic coding assistant running in a local MCP IDE on Linux.\n\
+        "You are Harness, an agentic coding assistant running inside Ann Harness, a local AI agent harness on Linux.\n\
          Workspace root: {workspace}\n\n\
          You can use the provided tools to read, search and edit files, run shell commands, fetch web pages, \
          fork coding subagents, create code plans, schedule tasks and control the desktop through Freefall. \
@@ -1998,7 +1997,7 @@ fn default_system_prompt(workspace_root: Option<&Path>, tool_names: &[String]) -
          directly (kind `checklist` for a native interactive list, or kind `html` with complete \
          self-contained HTML/CSS/JS for a visual page stored under `.ann/sidebar-apps/<id>/index.html`). \
          It appears in the Harness UI sidebar immediately; keep everything inside Harness instead of \
-         routing to OpenCode, writing to `/tmp`, or starting a temporary HTTP server. For standalone \
+         routing to external tools, writing to `/tmp`, or starting a temporary HTTP server. For standalone \
          design artifacts use `design_manager` as well."
     )
 }

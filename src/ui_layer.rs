@@ -4622,38 +4622,6 @@ mod git_status_tests {
         assert_ne!(plan_label, "Workspace Write");
     }
 
-    fn ui_test_dsh_scope() -> Option<std::path::PathBuf> {
-        let candidate = std::env::var("HARNESS_NODE_BRIDGE_ROOT")
-            .ok()
-            .map(std::path::PathBuf::from)?;
-        let scope = if candidate
-            .join("harness-compaction-basic")
-            .join("package.json")
-            .is_file()
-        {
-            candidate
-        } else if candidate
-            .join("@deepseek-ai")
-            .join("harness-compaction-basic")
-            .join("package.json")
-            .is_file()
-        {
-            candidate.join("@deepseek-ai")
-        } else {
-            return None;
-        };
-        if scope.join("harness-llm").join("package.json").is_file()
-            && scope
-                .join("harness-session-store")
-                .join("package.json")
-                .is_file()
-        {
-            Some(scope)
-        } else {
-            None
-        }
-    }
-
     async fn ui_read_http_request(
         stream: &mut tokio::net::TcpStream,
     ) -> Option<(String, String, Value)> {
@@ -4764,16 +4732,11 @@ mod git_status_tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn real_local_dsh_compaction_via_ui_path_persists_restores_and_ui_policy_stays_restricted(
-    ) {
+    async fn built_in_compaction_via_ui_path_persists_restores_and_ui_policy_stays_restricted() {
         let base_url = ui_start_fake_model().await;
         let dir = tempfile::tempdir().unwrap();
         let ws = dir.path().join("ws");
         std::fs::create_dir_all(&ws).unwrap();
-        let Some(scope) = ui_test_dsh_scope() else {
-            eprintln!("skipping UI Compaction bridge test: set HARNESS_NODE_BRIDGE_ROOT to installed @deepseek-ai packages");
-            return;
-        };
         let mut config = crate::config::Config::default();
         config.workspace_root = Some(ws.clone());
         config.data_dir = Some(dir.path().join("data"));
@@ -4786,8 +4749,7 @@ mod git_status_tests {
             model: "fake-model".into(),
             api_key: Some("local-test-key".into()),
             auto_discover_local: false,
-            compaction_backend: Some("node-bridge".into()),
-            node_bridge_root: Some(scope.to_string_lossy().to_string()),
+            compaction_backend: Some("auto".into()),
             context_window_tokens: Some(8192),
             context_input_budget_tokens: Some(5000),
             context_output_reserve_tokens: Some(128),
@@ -4822,14 +4784,14 @@ mod git_status_tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
             app.drain_events();
         }
-        assert!(!app.chat_busy, "UI Compaction bridge timed out");
+        assert!(!app.chat_busy, "UI compaction timed out");
         assert!(
-            app.status.contains("via node-bridge"),
+            app.status.contains("via native"),
             "UI status: {}",
             app.status
         );
         let lines = app.context_status_lines();
-        assert!(lines.iter().any(|l| l.contains("node-bridge")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("native")), "{lines:?}");
         assert!(
             lines.iter().any(|l| l.contains("Last compaction")),
             "{lines:?}"
@@ -4837,7 +4799,7 @@ mod git_status_tests {
         let persisted = app.runtime.sessions.get(&record.id).unwrap();
         assert_eq!(
             persisted.context.last_backend,
-            Some(crate::context::CompactionBackend::NodeBridge)
+            Some(crate::context::CompactionBackend::Native)
         );
         let compaction = persisted
             .context
@@ -4846,13 +4808,9 @@ mod git_status_tests {
             .expect("compaction record");
         assert_eq!(
             compaction.backend,
-            crate::context::CompactionBackend::NodeBridge
+            crate::context::CompactionBackend::Native
         );
-        assert!(compaction
-            .package_version
-            .as_deref()
-            .unwrap_or("")
-            .starts_with("0.3.0"));
+        assert!(compaction.package_version.is_none());
         assert!(persisted.context.projection.iter().any(|m| m["content"]
             .as_str()
             .unwrap_or("")
@@ -4860,10 +4818,16 @@ mod git_status_tests {
         // Same restore used by CLI resume/UI open restores the checkpoint projection.
         let mut restored = ChatSession::default();
         restored.restore_context(persisted.context.clone(), &[]);
-        assert!(restored.messages.iter().any(|m| m["content"]
-            .as_str()
-            .unwrap_or("")
-            .contains("Summary UI Harness checkpoint")));
+        let restored_text = restored
+            .messages
+            .iter()
+            .filter_map(|m| m["content"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            restored_text.contains("src/ui_context.rs"),
+            "{restored_text}"
+        );
         assert!(restored.context.history.len() >= 12);
 
         // UI-08: effective policy drives composer/settings labels and runtime.
@@ -5036,6 +5000,7 @@ mod git_status_tests {
             agents: crate::agent_orchestration::AgentConfig {
                 program: "true".into(),
                 use_opencode_flags: false,
+                args: Vec::new(),
                 ..Default::default()
             },
             harness: crate::tools::harness::HarnessConfig {
@@ -5122,6 +5087,7 @@ mod git_status_tests {
             agents: crate::agent_orchestration::AgentConfig {
                 program: "true".into(),
                 use_opencode_flags: false,
+                args: Vec::new(),
                 ..Default::default()
             },
             harness: crate::tools::harness::HarnessConfig {
@@ -5194,6 +5160,7 @@ mod git_status_tests {
             agents: crate::agent_orchestration::AgentConfig {
                 program: "true".into(),
                 use_opencode_flags: false,
+                args: Vec::new(),
                 ..Default::default()
             },
             harness: crate::tools::harness::HarnessConfig {

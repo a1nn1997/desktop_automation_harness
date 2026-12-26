@@ -172,7 +172,7 @@ impl From<CodePlan> for PlanMetaView {
     }
 }
 
-/// Backing store for code plans under `<workspace>/.mcp-ide/plans/`.
+/// Backing store for code plans under `<workspace>/.harness/plans/`.
 pub struct PlanCommand {
     workspace: Arc<Workspace>,
 }
@@ -183,7 +183,15 @@ impl PlanCommand {
     }
 
     fn meta_dir(&self) -> PathBuf {
-        self.workspace.root().join(".mcp-ide")
+        let canonical = self.workspace.root().join(".harness");
+        let legacy = self.workspace.root().join(".mcp-ide");
+        // Keep reading and writing an existing legacy workspace directory so
+        // earlier saved plans remain visible.
+        if !canonical.exists() && legacy.exists() {
+            legacy
+        } else {
+            canonical
+        }
     }
 
     fn plans_dir(&self) -> PathBuf {
@@ -197,7 +205,7 @@ impl PlanCommand {
     /// Execute the `open_code_plan` command: create a new plan (named after
     /// `topic` and seeded with `context`), persist it, and mark it current.
     pub fn open_code_plan(&self, topic: Option<&str>, context: Option<&str>) -> Result<CodePlan> {
-        std::fs::create_dir_all(self.plans_dir()).context("creating .mcp-ide/plans")?;
+        std::fs::create_dir_all(self.plans_dir()).context("creating .harness/plans")?;
         let now = Utc::now();
         let title = topic
             .map(str::trim)
@@ -362,7 +370,7 @@ mod tests {
             .open_code_plan(Some("Add OAuth login!"), Some("- src/auth.rs"))
             .unwrap();
         assert_eq!(plan.title, "Add OAuth login!");
-        assert!(plan.path.starts_with(".mcp-ide/plans/"), "{}", plan.path);
+        assert!(plan.path.starts_with(".harness/plans/"), "{}", plan.path);
         assert!(plan.path.ends_with("-add-oauth-login.md"), "{}", plan.path);
         assert!(plan.content.contains("## Steps"));
         assert!(plan.content.contains("Add OAuth login!"));

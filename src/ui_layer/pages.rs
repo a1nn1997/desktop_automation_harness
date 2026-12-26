@@ -2201,7 +2201,7 @@ pub fn plans_page(app: &mut IdeApp, ui: &mut Ui, ctx: &egui::Context, t: &Theme)
         section_caption(ui, t, &format!("Plans ({})", plans.len()));
         if plans.is_empty() {
             ui.label(
-                RichText::new("No code plans yet. Press the hotkey or describe a topic above to create one in .mcp-ide/plans.")
+                RichText::new("No code plans yet. Press the hotkey or describe a topic above to create one in .harness/plans.")
                     .font(font_regular(12.5))
                     .color(t.text2),
             );

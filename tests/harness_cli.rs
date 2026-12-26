@@ -252,7 +252,7 @@ async fn interactive_cli_works_over_piped_input() {
     let stdout = String::from_utf8_lossy(&out.stdout);
 
     assert!(
-        stdout.contains("Ann Harness 0.2.0 — local MCP IDE CLI"),
+        stdout.contains("Ann Harness 0.2.0 — local AI agent harness CLI"),
         "{stdout}"
     );
     assert!(stdout.contains("/call <tool> [json-args]"), "{stdout}");
@@ -267,7 +267,7 @@ async fn interactive_cli_works_over_piped_input() {
         std::fs::read_to_string(ws.join("repl.txt")).unwrap(),
         "from repl"
     );
-    assert!(ws.join(".mcp-ide/current-plan.json").is_file());
+    assert!(ws.join(".harness/current-plan.json").is_file());
     assert!(
         stdout.contains("error: "),
         "missing read_file should report an error:\n{stdout}"

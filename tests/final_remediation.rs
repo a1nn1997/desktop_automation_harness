@@ -2,17 +2,16 @@
 //! multimodal image handling (IMG-01), repeated compaction corrections
 //! (MEM-22) and provider error propagation/redaction (ERR-01).
 
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mcp_ide::chat::{AgentEvent, ChatSession};
-use mcp_ide::context::{self, CompactionBackend, CompactionOptions, ContextManager};
-use mcp_ide::sessions::{SessionStore, TurnFinalize};
-use mcp_ide::tools::fs::Workspace;
-use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
-use mcp_ide::tools::ToolRegistry;
+use ann_harness::chat::{AgentEvent, ChatSession};
+use ann_harness::context::{self, CompactionBackend, CompactionOptions, ContextManager};
+use ann_harness::sessions::{SessionStore, TurnFinalize};
+use ann_harness::tools::fs::Workspace;
+use ann_harness::tools::harness::{HarnessConfig, ModelGateway};
+use ann_harness::tools::ToolRegistry;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -234,32 +233,6 @@ fn all_message_text(body: &Value) -> String {
 
 fn count_marker(body: &Value, marker: &str) -> usize {
     all_message_text(body).matches(marker).count()
-}
-
-fn dsh_scope() -> Option<PathBuf> {
-    let candidate = std::env::var("HARNESS_NODE_BRIDGE_ROOT")
-        .ok()
-        .map(PathBuf::from)?;
-    let scope = if candidate
-        .join("dsh-compaction-basic/package.json")
-        .is_file()
-    {
-        candidate
-    } else if candidate
-        .join("@deepseek-ai/dsh-compaction-basic/package.json")
-        .is_file()
-    {
-        candidate.join("@deepseek-ai")
-    } else {
-        return None;
-    };
-    if scope.join("dsh-llm/package.json").is_file()
-        && scope.join("dsh-session-store/package.json").is_file()
-    {
-        Some(scope)
-    } else {
-        None
-    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -554,7 +527,11 @@ async fn read_image_sends_actual_multimodal_payload_to_vision_model_and_explains
         .unwrap();
     std::fs::write(ws.join("pixel.png"), &png).unwrap();
     let registry = ToolRegistry::new();
-    mcp_ide::tools::fs_extended::register(&registry, Arc::new(workspace), dir.path().join("data"));
+    ann_harness::tools::fs_extended::register(
+        &registry,
+        Arc::new(workspace),
+        dir.path().join("data"),
+    );
     let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
 
     // Vision-capable model receives actual image_url data parts.
@@ -688,7 +665,11 @@ async fn rejected_truncated_image_never_reaches_provider_or_restored_context_and
     let valid_b64 = base64::engine::general_purpose::STANDARD.encode(&valid);
     let workspace = Workspace::new(&ws).unwrap();
     let registry = ToolRegistry::new();
-    mcp_ide::tools::fs_extended::register(&registry, Arc::new(workspace), dir.path().join("data"));
+    ann_harness::tools::fs_extended::register(
+        &registry,
+        Arc::new(workspace),
+        dir.path().join("data"),
+    );
     let harness = ModelGateway::new(harness_cfg(&server.base_url, "vision-test")).unwrap();
     let mut chat = ChatSession::new(&ws, &registry.names());
     chat.system_prompt = "system".into();
@@ -877,7 +858,7 @@ async fn provider_errors_preserve_underlying_detail_and_redact_secrets() {
         .unwrap();
     assert_eq!(
         sse_resp.termination,
-        mcp_ide::tools::harness::ProviderTermination::ProviderError
+        ann_harness::tools::harness::ProviderTermination::ProviderError
     );
     let sse_err = sse_resp.termination_detail.unwrap_or_default();
     assert!(sse_err.contains("[authentication]"), "{sse_err}");
@@ -903,139 +884,9 @@ async fn provider_errors_preserve_underlying_detail_and_redact_secrets() {
     assert!(conn.contains("[connection]"), "{conn}");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn dsh_compaction_preserves_provider_error_redacts_and_rejects_ineffective_summary() {
-    let Some(scope) = dsh_scope() else {
-        eprintln!("skipping real DSH provider-error test: set HARNESS_NODE_BRIDGE_ROOT to installed @deepseek-ai packages");
-        return;
-    };
-    let configured_key = "sk-config-secret-987654";
-    let body_secret = "sk-dsh-provider-secret-55555";
-    let prompt_secret = "DSH_PRIVATE_MESSAGE_CONTENT";
-    let huge_summary = "INEFFECTIVE_HUGE_SUMMARY ".repeat(1200);
-    let server = start_mock(Arc::new(move |body, _| {
-        let prompt = all_message_text(body);
-        if prompt.contains("AUTH_SCENARIO") {
-            json_response(
-                401,
-                json!({"error":{"message":format!("Incorrect API key provided: {body_secret} for {configured_key}; echoed {prompt_secret}"),"code":"invalid_api_key"}}),
-            )
-        } else if prompt.contains("CONTEXT CHECKPOINT COMPACTION") {
-            sse_text(&huge_summary)
-        } else {
-            sse_text("normal reply")
-        }
-    }))
-    .await;
-
-    let build_context = |first: &str| {
-        let mut context = ContextManager::default();
-        let mut messages = Vec::new();
-        for i in 0..18u64 {
-            let content = if i == 0 {
-                first.to_string()
-            } else {
-                format!("Priority goal {i}: preserve detail; constraint never delete data. Extra verbose context sentence {}", "x".repeat(70))
-            };
-            let msg = json!({
-                "role": if i % 2 == 0 { "user" } else { "assistant" },
-                "content": content
-            });
-            context.sync_message(msg.clone(), i, "turn");
-            messages.push(msg);
-        }
-        (context, messages)
-    };
-
-    let mut cfg = harness_cfg(&server.base_url, "fixture");
-    cfg.compaction_backend = Some("node-bridge".into());
-    cfg.node_bridge_root = Some(scope.to_string_lossy().to_string());
-    cfg.context_window_tokens = Some(4096);
-    cfg.context_input_budget_tokens = Some(1400);
-    cfg.context_output_reserve_tokens = Some(128);
-    let harness = ModelGateway::new(cfg.clone()).unwrap();
-
-    // Authentication/provider error is preserved and redacted; projection and
-    // history are unchanged.
-    let first = format!("AUTH_SCENARIO {prompt_secret} priority goal");
-    let (mut context, mut messages) = build_context(&first);
-    let before = messages.clone();
-    let history_before = context.history.clone();
-    let err = context::compact_projection(
-        &mut context,
-        &mut messages,
-        &cfg,
-        &harness,
-        &CompactionOptions {
-            request_id: "auth-scenario".into(),
-            ..Default::default()
-        },
-        0,
-        true,
-    )
-    .await
-    .unwrap_err();
-    assert!(!err.cancelled);
-    assert!(err.message.contains("[authentication]"), "{}", err.message);
-    assert!(
-        err.message.contains("Incorrect API key provided"),
-        "{}",
-        err.message
-    );
-    assert!(err.message.contains("401"), "{}", err.message);
-    assert!(
-        !err.message
-            .contains("manual compaction could not produce a smaller summary"),
-        "{}",
-        err.message
-    );
-    for secret in [configured_key, body_secret, prompt_secret] {
-        assert!(
-            !err.message.contains(secret),
-            "secret leaked in DSH error: {}",
-            err.message
-        );
-    }
-    assert_eq!(messages, before);
-    assert_eq!(context.history, history_before);
-    assert!(context.compactions.is_empty());
-
-    // A provider summary larger than the compacted input is an ineffective
-    // summarization failure, not a crash or silent projection growth.
-    let (mut context, mut messages) = build_context("Priority goal zero: preserve detail; constraint never delete data. Extra verbose context sentence");
-    let before = messages.clone();
-    let err = context::compact_projection(
-        &mut context,
-        &mut messages,
-        &cfg,
-        &harness,
-        &CompactionOptions {
-            request_id: "ineffective-summary".into(),
-            ..Default::default()
-        },
-        0,
-        true,
-    )
-    .await
-    .unwrap_err();
-    assert!(!err.cancelled);
-    assert!(
-        err.message.contains("[ineffective_summarization]"),
-        "{}",
-        err.message
-    );
-    assert_eq!(messages, before);
-    assert!(context.compactions.is_empty());
-    assert_eq!(context.last_backend, None);
-    assert!(
-        context.last_error.is_none(),
-        "failed compaction must not record success"
-    );
-}
-
 #[test]
 fn privacy_classifier_unit_accepts_expected_labels() {
-    use mcp_ide::tools::harness::{classify_provider_error, ProviderErrorKind};
+    use ann_harness::tools::harness::{classify_provider_error, ProviderErrorKind};
     assert_eq!(
         classify_provider_error(Some(401), None, "unauthorized"),
         ProviderErrorKind::Authentication

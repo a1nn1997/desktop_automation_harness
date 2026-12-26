@@ -582,10 +582,10 @@ async fn ten_simultaneous_cli_writers_preserve_all_turns() {
     run_concurrent_writers(10).await;
 }
 
-fn new_session_store(dir: &Path, ws: &Path) -> (Arc<mcp_ide::sessions::SessionStore>, PathBuf) {
+fn new_session_store(dir: &Path, ws: &Path) -> (Arc<ann_harness::sessions::SessionStore>, PathBuf) {
     std::fs::create_dir_all(ws).unwrap();
     let data = dir.join("data");
-    let store = mcp_ide::sessions::SessionStore::open(&data, ws).unwrap();
+    let store = ann_harness::sessions::SessionStore::open(&data, ws).unwrap();
     (store, data)
 }
 
@@ -595,8 +595,8 @@ async fn one_hundred_concurrent_store_transactions_merge_without_loss() {
     let ws = dir.path().join("ws");
     let (store, data) = new_session_store(dir.path(), &ws);
     let session = store.create_session(&ws, Some("stress")).unwrap();
-    let stores: Vec<Arc<mcp_ide::sessions::SessionStore>> = (0..10)
-        .map(|_| mcp_ide::sessions::SessionStore::open(&data, &ws).unwrap())
+    let stores: Vec<Arc<ann_harness::sessions::SessionStore>> = (0..10)
+        .map(|_| ann_harness::sessions::SessionStore::open(&data, &ws).unwrap())
         .collect();
     let session_id = session.id.clone();
     let mut tasks = Vec::new();
@@ -639,8 +639,8 @@ async fn one_hundred_concurrent_store_transactions_merge_without_loss() {
 
 #[tokio::test]
 async fn duplicate_operation_ids_and_stale_reservations_are_rejected_explicitly() {
-    use mcp_ide::chat::SessionUsage;
-    use mcp_ide::sessions::{TurnFinalize, TurnToolEvent};
+    use ann_harness::chat::SessionUsage;
+    use ann_harness::sessions::{TurnFinalize, TurnToolEvent};
     let dir = tempfile::tempdir().unwrap();
     let ws = dir.path().join("ws");
     let (store, _data) = new_session_store(dir.path(), &ws);
@@ -731,7 +731,7 @@ async fn interrupted_write_temp_files_are_ignored_and_main_record_recovers() {
     let orphan = sessions.join(format!(".{}.json.tmp-99999-0", session.id));
     std::fs::write(&orphan, "{\"id\":\"truncated").unwrap();
 
-    let reopened = mcp_ide::sessions::SessionStore::open(&data, &ws).unwrap();
+    let reopened = ann_harness::sessions::SessionStore::open(&data, &ws).unwrap();
     let loaded = reopened.get(&session.id).unwrap();
     assert_eq!(loaded.messages.len(), 1);
     assert_eq!(loaded.messages[0].content, "persisted");
@@ -1173,8 +1173,8 @@ async fn process_killed_after_reservation_recovers_on_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_abort_and_finalize_produce_one_terminal_outcome() {
-    use mcp_ide::chat::SessionUsage;
-    use mcp_ide::sessions::{TurnFinalize, TurnToolEvent};
+    use ann_harness::chat::SessionUsage;
+    use ann_harness::sessions::{TurnFinalize, TurnToolEvent};
     let dir = tempfile::tempdir().unwrap();
     let ws = dir.path().join("ws");
     let (store, data) = new_session_store(dir.path(), &ws);
@@ -1188,8 +1188,8 @@ async fn concurrent_abort_and_finalize_produce_one_terminal_outcome() {
                 json!(format!("turn {iteration}")),
             )
             .unwrap();
-        let store_a = mcp_ide::sessions::SessionStore::open(&data, &ws).unwrap();
-        let store_b = mcp_ide::sessions::SessionStore::open(&data, &ws).unwrap();
+        let store_a = ann_harness::sessions::SessionStore::open(&data, &ws).unwrap();
+        let store_b = ann_harness::sessions::SessionStore::open(&data, &ws).unwrap();
         let res_a = reservation.clone();
         let res_b = reservation.clone();
         let barrier = Arc::new(Barrier::new(2));
@@ -1327,7 +1327,7 @@ async fn legacy_session_migration_and_read_only_persistence_failure_are_safe() {
         serde_json::to_string_pretty(&legacy).unwrap(),
     )
     .unwrap();
-    let store = mcp_ide::sessions::SessionStore::open(&data, &ws).unwrap();
+    let store = ann_harness::sessions::SessionStore::open(&data, &ws).unwrap();
     let migrated = store.get(legacy_id).unwrap();
     assert_eq!(migrated.revision, 1);
     assert_eq!(migrated.messages.len(), 2);
@@ -1423,8 +1423,8 @@ async fn independent_sessions_do_not_interfere_under_concurrency() {
     let (store, data) = new_session_store(dir.path(), &ws);
     let a = store.create_session(&ws, Some("session A")).unwrap();
     let b = store.create_session(&ws, Some("session B")).unwrap();
-    let stores: Vec<Arc<mcp_ide::sessions::SessionStore>> = (0..4)
-        .map(|_| mcp_ide::sessions::SessionStore::open(&data, &ws).unwrap())
+    let stores: Vec<Arc<ann_harness::sessions::SessionStore>> = (0..4)
+        .map(|_| ann_harness::sessions::SessionStore::open(&data, &ws).unwrap())
         .collect();
     let mut tasks = Vec::new();
     for idx in 0..40usize {
@@ -1461,8 +1461,8 @@ async fn independent_sessions_do_not_interfere_under_concurrency() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn desktop_store_and_cli_writer_merge_concurrent_turns() {
-    use mcp_ide::chat::SessionUsage;
-    use mcp_ide::sessions::{TurnFinalize, TurnToolEvent};
+    use ann_harness::chat::SessionUsage;
+    use ann_harness::sessions::{TurnFinalize, TurnToolEvent};
     let server = start_server(1).await;
     let dir = tempfile::tempdir().unwrap();
     let ws = dir.path().join("ws");
@@ -1472,7 +1472,7 @@ async fn desktop_store_and_cli_writer_merge_concurrent_turns() {
 
     // Simulate the desktop process holding a shared SessionStore while a CLI
     // process writes to the same session concurrently.
-    let desktop = mcp_ide::sessions::SessionStore::open(&dir.path().join("data"), &ws).unwrap();
+    let desktop = ann_harness::sessions::SessionStore::open(&dir.path().join("data"), &ws).unwrap();
     let desktop_res = desktop
         .begin_turn(&session_id, "desktop-op-1", json!("desktop prompt"))
         .unwrap();

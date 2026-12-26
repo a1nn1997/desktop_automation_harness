@@ -117,13 +117,13 @@ pub fn desktop_entry(binary: &Path, use_ui: bool, terminal: bool) -> String {
          Type=Application\n\
          Version=1.0\n\
          Name=Ann Harness\n\
-         GenericName=MCP IDE\n\
-         Comment=Ann Harness: unified MCP IDE with autonomous co-work, Design Studio, Projects, Work, Freefall, plugins, agents, plans and tasks\n\
+         GenericName=AI Agent Harness\n\
+         Comment=Local AI agent harness with model gateway, MCP tools, projects, work, co-work, plugins, skills and tasks\n\
          Exec={exec}\n\
          Icon=harness\n\
          Terminal={terminal_flag}\n\
          Categories=Development;IDE;\n\
-         Keywords=mcp;ide;agent;ann;harness;cowork;projects;design;freefall;cli;\n\
+         Keywords=mcp;agent;ann;harness;cowork;projects;design;cli;\n\
          StartupNotify=false\n\
          StartupWMClass=harness\n"
     )

@@ -1,14 +1,15 @@
-//! # MCP Integrated IDE
+//! # Ann Harness
 //!
-//! A unified MCP gateway and desktop IDE that combines:
+//! A vendor-neutral local AI agent harness, universal OpenAI-compatible model
+//! gateway and MCP server that combines:
 //! - a JSON-RPC 2.0 / MCP server (stdio + streamable HTTP) and client
 //! - workspace-sandboxed filesystem and shell tools
 //! - web fetch and web search tools
 //! - universal model gateway (chat + tool-calling agent loop)
 //! - optional desktop-control connectors, including Freefall MCP
-//! - agent orchestration through forked OpenCode subagents
-//! - persistent scheduled tasks
-//! - the `open_code_plan` command with a configurable hotkey
+//! - agent orchestration through configurable forked subagents (default `harness run`)
+//! - built-in recoverable context compaction
+//! - persistent scheduled tasks and structured plans
 //! - an optional egui desktop UI (`--features ui`)
 
 pub mod agent_orchestration;

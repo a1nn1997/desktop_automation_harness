@@ -24,10 +24,6 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--bin", default="target/release/harness")
 opts = ap.parse_args()
 BIN = str(Path(opts.bin).resolve())
-BRIDGE_ROOT = os.environ.get(
-    "HARNESS_NODE_BRIDGE_ROOT",
-    str((Path(__file__).resolve().parent.parent / "node_modules/@deepseek-ai")),
-)
 CONFIG_KEY = "sk-config-secret-987654"
 BODY_SECRET = "sk-provider-body-secret-123456789"
 PROMPT_SECRET = "PRIVATE_USER_TOKEN_ABC"
@@ -536,48 +532,6 @@ conn_env = Env(base_url=f"http://127.0.0.1:{dead_port}/v1")
 p, r = conn_env.ask("CONNECTION_PROMPT")
 result = str(r.get("result", "")) + " " + p.stderr
 check("ERR-01 connection failure distinguished", p.returncode != 0 and "[connection]" in result, result.strip()[:180])
-
-# Real installed Compaction bridge against a failing provider endpoint.
-bridge_env = Env(compaction_backend="node-bridge", node_bridge_root=BRIDGE_ROOT,
-              context_window_tokens=4096, context_input_budget_tokens=1400,
-              context_output_reserve_tokens=128)
-state["mode"] = "normal"
-p, created = bridge_env.ask("BRIDGE_AUTH_PROMPT setup " + "word " * 80)
-sid = created.get("session_id", "")
-bridge_env.ask(f"turn with sensitive {PROMPT_SECRET} preserve detail " + "x" * 80, sid)
-for i in range(4):
-    bridge_env.ask(f"turn {i} preserve detail " + "x" * 80, sid)
-before_rec = bridge_env.export(sid)
-state["mode"] = "auth_error"
-requests.clear()
-p = bridge_env.run("-r", sid, input="/compact\n/context\n/exit\n", timeout=120)
-out = p.stdout + "\n" + p.stderr
-after_rec = bridge_env.export(sid)
-check("ERR-01 Compaction bridge preserves underlying provider error and classification",
-      "Compaction failed" in out and "[authentication]" in out and "Incorrect API key provided" in out
-      and "401" in out and "could not produce a smaller summary" not in out,
-      f"out={out.strip()[-300:]!r}")
-leaked_lines = [line for line in out.splitlines() if any(s in line for s in (CONFIG_KEY, BODY_SECRET, PROMPT_SECRET))]
-check("ERR-01 bridge error redacts credentials and sensitive content",
-      CONFIG_KEY not in out and BODY_SECRET not in out and PROMPT_SECRET not in out,
-      f"leaked={[s for s in (CONFIG_KEY, BODY_SECRET, PROMPT_SECRET) if s in out]} lines={leaked_lines[:3]}")
-check("ERR-01 failed Compaction bridge preserves history/projection",
-      not after_rec.get("context", {}).get("compactions")
-      and len(after_rec.get("context", {}).get("history", [])) == len(before_rec.get("context", {}).get("history", [])),
-      f"compactions={len(after_rec.get('context', {}).get('compactions', []))}")
-
-# Bridge ineffective summarization: provider returns a summary larger than input.
-state["mode"] = "ineffective_summary"
-requests.clear()
-p = bridge_env.run("-r", sid, input="/compact\n/context\n/exit\n", timeout=120)
-out = p.stdout + "\n" + p.stderr
-after_ineff = bridge_env.export(sid)
-check("ERR-01 ineffective summarization distinguished and fails closed",
-      ("[ineffective_summarization]" in out or "could not produce a smaller projection" in out
-       or "summary is not smaller" in out)
-      and not after_ineff.get("context", {}).get("compactions"),
-      f"out={out.strip()[-260:]!r}")
-state["mode"] = "normal"
 
 server.shutdown()
 print(f"\n{len(failed)} failed checks", failed)

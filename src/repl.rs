@@ -28,7 +28,7 @@ use crate::AppRuntime;
 const MAX_UNDO_SNAPSHOTS: usize = 20;
 
 const HELP: &str = "\
-Chat & sessions (Claude Code / OpenCode compatible):
+Chat & sessions:
   <message>                      chat with the coding agent (it can call all tools)
   !<shell command>               run a shell command directly in the workspace
   /model [name|default|local]    show or switch the model (e.g. /model qwen3.5:4b)
@@ -62,13 +62,13 @@ Chat & sessions (Claude Code / OpenCode compatible):
 
 Coding workflow:
   /plan-mode [on|off]            show or toggle plan mode (exit_plan_mode is gated by it)
-  /plan [topic]                  run open_code_plan (create a new structured plan)
+  /plan [topic]                  create a new structured plan
   /plans                         list saved plans
   /goal [objective]              show or create the active persistent goal
   /loop [interval] <prompt>      schedule a recurring prompt (e.g. /loop 5m check the build)
   /worktree [name [from]|exit]   enter a git worktree (or leave the current one)
   /effort [low|medium|high|auto] show or set model reasoning effort
-  /fast, /btw <question>, /voice side-query and Claude Code compatibility commands
+  /fast, /btw <question>, /voice side-query and quick auxiliary commands
   /review [target]               review workspace changes or a target with the agent
   /security-review [target]      review changes for security issues
   /pr-comments [PR]              guidance for reviewing GitHub PR comments
@@ -91,13 +91,13 @@ Tools & IDE:
   /skill <name>                  load a skill's <skill_content> into the conversation
   /plugins                       list local plugins and their state
   /plugin [on|off|install|remove] manage local plugins
-  /agent <prompt>                fork an OpenCode subagent and wait for its result
-  /agent plan|build              switch plan/build agent mode (OpenCode style)
+  /agent <prompt>                fork the configured subagent command and wait for its result
+  /agent plan|build              switch plan/build agent mode
   /agents                        list forked agent runs
   /chat <prompt>                 single model reply with no tools or history
   /ui                            how to open the desktop UI window
 
-Diagnostics & compatibility:
+Diagnostics & workspace:
   /doctor                        environment + integration diagnostics (JSON)
   /workspace                     workspace, model, data dir and integration status
   /theme [light|dark|system], /themes   set/read desktop UI appearance
@@ -2075,7 +2075,7 @@ impl Repl {
         let hints = detect_project_hints(&root);
         let mut content = String::new();
         content.push_str("# AGENTS.md\n\n");
-        content.push_str("This file provides project instructions for coding agents (Harness, OpenCode, Claude Code style workflows).\n\n");
+        content.push_str("This file provides project instructions for coding agents working in this repository.\n\n");
         content.push_str("## Project\n\n");
         content.push_str(&format!("- Name: {name}\n"));
         content.push_str(&format!("- Workspace: {}\n\n", root.display()));
@@ -3599,7 +3599,10 @@ impl Repl {
 
         println!();
         println!("Hotkeys:");
-        println!("  {:<22} open_code_plan", self.runtime.hotkey.display());
+        println!(
+            "  {:<22} create a structured plan",
+            self.runtime.hotkey.display()
+        );
         println!("Plugin slash commands:");
         let commands = self.runtime.plugins.commands();
         if commands.is_empty() {
@@ -3718,7 +3721,7 @@ impl Repl {
 
     fn cmd_release_notes(&self) {
         println!("Harness {} — release notes", env!("CARGO_PKG_VERSION"));
-        println!("  * Claude Code / OpenCode compatible slash commands and CLI formats");
+        println!("  * broad slash-command and CLI flag compatibility");
         println!("  * Streaming agent chat with MCP tools, local Ollama support and token usage tracking");
         println!("  * Freefall desktop tools, Ann Harness skills and plugins");
         println!("  * Scheduled tasks, forked agents, code plans and the desktop IDE window");
@@ -4266,7 +4269,7 @@ impl Repl {
         println!("session   : {}", self.session_id);
         println!("messages  : {}", self.session.messages.len());
         println!(
-            "hotkey    : {} -> open_code_plan",
+            "hotkey    : {} -> create structured plan",
             self.runtime.hotkey.display()
         );
     }
@@ -5400,7 +5403,7 @@ fn cli_question_handler() -> QuestionHandler {
 fn print_banner(runtime: &AppRuntime) {
     let ff = runtime.freefall_status();
     println!(
-        "Ann Harness {} — local MCP IDE CLI\n  workspace : {}\n  model     : {} ({})\n  tools     : {}   skills: {}   plugins: {}   freefall: {}   agents: {}   hotkey: {}\n  Type /help for commands, /quit to exit. Chat naturally to use tools; /model switches models.",
+        "Ann Harness {} — local AI agent harness CLI\n  workspace : {}\n  model     : {} ({})\n  tools     : {}   skills: {}   plugins: {}   freefall: {}   agents: {}   hotkey: {}\n  Type /help for commands, /quit to exit. Chat naturally to use tools; /model switches models.",
         env!("CARGO_PKG_VERSION"),
         runtime.workspace_root.display(),
         runtime.harness.model_label(),

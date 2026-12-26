@@ -26,7 +26,7 @@ Raw finish-reason aliases are normalized (`stop`/`end_turn`/`completed`, `length
 
 Tool-only responses (`content: null`, valid tool calls) and multimodal content arrays remain valid.
 
-`validate_single_completion` is used by non-streaming single-shot callers (`harness.chat`, `deepseek_chat`, `/btw`): rejects empty/blank response, truncated `length`, content-filtered, cancelled, timeout, provider error, interrupted stream, and unknown/missing finish reasons with actionable errors.
+`validate_single_completion` is used by non-streaming single-shot callers (`gateway_chat`, `/btw`): rejects empty/blank response, truncated `length`, content-filtered, cancelled, timeout, provider error, interrupted stream, and unknown/missing finish reasons with actionable errors.
 
 ## Agent loop behavior (`src/chat.rs`)
 
@@ -40,10 +40,10 @@ Tool-only responses (`content: null`, valid tool calls) and multimodal content a
 
 ## Cross-adapter terminal mapping
 
-| Condition | CLI JSON subtype | CLI exit | Outcome / stop_reason | UI | MCP/deepseek tools |
+| Condition | CLI JSON subtype | CLI exit | Outcome / stop_reason | UI | Gateway/MCP tools |
 |---|---|---|---|---|---|
 | Normal completion | `success` | 0 | `completed` / `completed` | Ready | success |
-| Max turns | `error_max_turns` | 1 | `maximum_turns_exceeded` / `max_steps` | Info max steps | error for `deepseek_agent` |
+| Max turns | `error_max_turns` | 1 | `maximum_turns_exceeded` / `max_steps` | Info max steps | error for `gateway_agent` |
 | Length truncated | `error_output_truncated` | 1 | `output_truncated` / `output_truncated` | Error entry + partial text | `is_error`/error |
 | Empty after retry | `error_empty_response` | 1 | `invalid_provider_response` / `empty_response` | Error entry | error |
 | Invalid tool args/protocol | `error_invalid_response` | 1 | `invalid_provider_response` / `invalid_tool_arguments` | Error entry | error |

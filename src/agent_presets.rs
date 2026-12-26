@@ -21,7 +21,7 @@ pub struct AgentPreset {
     pub description: String,
     /// Optional model override for chat/forks using this preset.
     pub model: Option<String>,
-    /// Optional `--agent` name passed to OpenCode for forks.
+    /// Optional subagent role name passed to external fork commands.
     pub agent: Option<String>,
     /// Permission label shown in the UI: Workspace Write / Read Only / Ask Every Time.
     pub permission: String,
@@ -379,7 +379,7 @@ fn normalize_permission(permission: &str) -> String {
 pub fn register_tools(registry: &Arc<ToolRegistry>, store: Arc<AgentPresetStore>) {
     registry.register_fn(
         "agent_preset",
-        "List, inspect, create, update, delete or activate named agent presets (role prompt, model, permission, OpenCode agent) shared with the desktop UI.",
+        "List, inspect, create, update, delete or activate named agent presets (role prompt, model, permission, subagent role) shared with the desktop UI.",
         object_schema(
             json!({
                 "action": {
@@ -392,7 +392,7 @@ pub fn register_tools(registry: &Arc<ToolRegistry>, store: Arc<AgentPresetStore>
                 "description": {"type": "string"},
                 "model": {"type": "string", "description": "Optional model override."},
                 "clear_model": {"type": "boolean", "description": "For update: remove the preset model override."},
-                "agent": {"type": "string", "description": "Optional OpenCode --agent override."},
+                "agent": {"type": "string", "description": "Optional subagent role override."},
                 "permission": {"type": "string", "description": "Workspace Write, Read Only or Ask Every Time."},
                 "system_prompt": {"type": "string", "description": "Role instructions prepended when this preset is active or used for forks."}
             }),

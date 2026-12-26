@@ -4,10 +4,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mcp_ide::approval::{ApprovalDecision, ApprovalRequest, ApprovalScope};
-use mcp_ide::permission::PermissionMode;
-use mcp_ide::tools::fs::Workspace;
-use mcp_ide::tools::ToolRegistry;
+use ann_harness::approval::{ApprovalDecision, ApprovalRequest, ApprovalScope};
+use ann_harness::permission::PermissionMode;
+use ann_harness::tools::fs::Workspace;
+use ann_harness::tools::ToolRegistry;
 use serde_json::json;
 
 fn registry_with_workspace(dir: &std::path::Path) -> (Arc<ToolRegistry>, std::path::PathBuf) {
@@ -15,7 +15,7 @@ fn registry_with_workspace(dir: &std::path::Path) -> (Arc<ToolRegistry>, std::pa
     std::fs::create_dir_all(&ws).unwrap();
     let registry = Arc::new(ToolRegistry::new());
     let workspace = Arc::new(Workspace::new(&ws).unwrap());
-    mcp_ide::tools::fs::register(&registry, workspace);
+    ann_harness::tools::fs::register(&registry, workspace);
     (registry, ws)
 }
 
@@ -172,7 +172,7 @@ async fn approval_timeout_denies_without_side_effect_and_legacy_default_still_wo
             tokio::time::sleep(Duration::from_secs(10)).await;
             Ok(ApprovalDecision::approve(&ApprovalRequest::new(
                 "unused",
-                mcp_ide::permission::Effect::Mutate,
+                ann_harness::permission::Effect::Mutate,
                 PermissionMode::Default,
                 json!({}),
                 Duration::from_secs(1),

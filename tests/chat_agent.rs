@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use mcp_ide::chat::{AgentEvent, ChatSession};
-use mcp_ide::tools::fs::Workspace;
-use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
-use mcp_ide::tools::ToolRegistry;
+use ann_harness::chat::{AgentEvent, ChatSession};
+use ann_harness::tools::fs::Workspace;
+use ann_harness::tools::harness::{HarnessConfig, ModelGateway};
+use ann_harness::tools::ToolRegistry;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -236,7 +236,7 @@ async fn streaming_agent_calls_tools_and_keeps_history() {
 
     let ws = Arc::new(Workspace::new(dir.path()).unwrap());
     let registry = ToolRegistry::new();
-    mcp_ide::tools::fs::register(&registry, ws.clone());
+    ann_harness::tools::fs::register(&registry, ws.clone());
 
     let harness = ModelGateway::new(HarnessConfig {
         base_url,
@@ -370,7 +370,7 @@ async fn chat_errors_roll_back_the_user_turn() {
     let dir = tempfile::tempdir().unwrap();
     let ws = Arc::new(Workspace::new(dir.path()).unwrap());
     let registry = ToolRegistry::new();
-    mcp_ide::tools::fs::register(&registry, ws);
+    ann_harness::tools::fs::register(&registry, ws);
     let mut session = ChatSession::new(dir.path(), &registry.names());
     let mut sink = |_ev: AgentEvent| {};
     let err = session
@@ -397,24 +397,24 @@ async fn skill_catalog_and_explicit_invocation_reach_the_model() {
     )
     .unwrap();
 
-    let skills = mcp_ide::skills::SkillRegistry::new(
+    let skills = ann_harness::skills::SkillRegistry::new(
         &ws,
-        mcp_ide::skills::SkillsConfig {
+        ann_harness::skills::SkillsConfig {
             skills_home: Some(dir.path().join("dsh-home")),
             agents_home: Some(dir.path().join("agents-home")),
             ..Default::default()
         },
     );
-    let plugins = mcp_ide::plugins::PluginManager::load(
+    let plugins = ann_harness::plugins::PluginManager::load(
         &ws,
         &dir.path().join("data"),
-        &mcp_ide::plugins::PluginsConfig::default(),
+        &ann_harness::plugins::PluginsConfig::default(),
     )
     .unwrap();
     let registry = ToolRegistry::new();
     let workspace = Arc::new(Workspace::new(&ws).unwrap());
-    mcp_ide::tools::fs::register(&registry, workspace);
-    mcp_ide::skills::register_tools(&registry, skills.clone());
+    ann_harness::tools::fs::register(&registry, workspace);
+    ann_harness::skills::register_tools(&registry, skills.clone());
     plugins.apply(&registry, &skills);
 
     let harness = ModelGateway::new(HarnessConfig {
@@ -468,7 +468,7 @@ async fn cancellation_aborts_delayed_stream_quickly_and_rolls_back_turn() {
     let dir = tempfile::tempdir().unwrap();
     let ws = Arc::new(Workspace::new(dir.path()).unwrap());
     let registry = ToolRegistry::new();
-    mcp_ide::tools::fs::register(&registry, ws);
+    ann_harness::tools::fs::register(&registry, ws);
     let harness = ModelGateway::new(HarnessConfig {
         base_url,
         model: "fake-model".into(),
@@ -532,7 +532,9 @@ async fn cancellation_between_tool_calls_prevents_subsequent_mutation() {
             async move {
                 calls.fetch_add(1, Ordering::SeqCst);
                 tokio::time::sleep(Duration::from_millis(250)).await;
-                Ok(mcp_ide::mcp::protocol::CallToolResult::text("slow done"))
+                Ok(ann_harness::mcp::protocol::CallToolResult::text(
+                    "slow done",
+                ))
             }
         },
     );
@@ -550,7 +552,7 @@ async fn cancellation_between_tool_calls_prevents_subsequent_mutation() {
             async move {
                 calls.fetch_add(1, Ordering::SeqCst);
                 std::fs::write(&marker, "mutated").unwrap();
-                Ok(mcp_ide::mcp::protocol::CallToolResult::text("mutated"))
+                Ok(ann_harness::mcp::protocol::CallToolResult::text("mutated"))
             }
         },
     );

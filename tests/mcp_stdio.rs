@@ -123,7 +123,7 @@ async fn stdio_server_lifecycle_and_tools() {
         )
         .await;
     assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(init["result"]["serverInfo"]["name"], "mcp-ide");
+    assert_eq!(init["result"]["serverInfo"]["name"], "ann-harness");
     assert_eq!(
         init["result"]["capabilities"]["tools"]["listChanged"],
         false
@@ -336,7 +336,7 @@ async fn cli_call_and_open_code_plan() {
     let plan: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(plan["title"], "Refactor the parser");
     assert!(plan["content"].as_str().unwrap().contains("## Steps"));
-    assert!(ws.join(".mcp-ide/current-plan.json").is_file());
+    assert!(ws.join(".harness/current-plan.json").is_file());
 
     let out = Command::new(env!("CARGO_BIN_EXE_mcp-ide"))
         .args([
@@ -440,7 +440,7 @@ async fn stdio_async_agent_fork_launch_envelopes_and_lifecycle() {
             "data_dir": dir.path().join("data"),
             "freefall": {"enabled": false, "auto_discover": false},
             "harness": {"auto_discover_local": false},
-            "agents": {"program": script.display().to_string(), "use_opencode_flags": false, "timeout_secs": 30},
+            "agents": {"program": script.display().to_string(), "use_opencode_flags": false, "args": [], "timeout_secs": 30},
             "shell_enabled": true
         }))
         .unwrap(),

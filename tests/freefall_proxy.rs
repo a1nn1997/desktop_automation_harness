@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use mcp_ide::mcp::McpClient;
-use mcp_ide::tools::freefall::{self, FreefallConfig};
-use mcp_ide::tools::ToolRegistry;
+use ann_harness::mcp::McpClient;
+use ann_harness::tools::freefall::{self, FreefallConfig};
+use ann_harness::tools::ToolRegistry;
 use serde_json::{json, Value};
 
 const FAKE_FREEFALL: &str = r#"

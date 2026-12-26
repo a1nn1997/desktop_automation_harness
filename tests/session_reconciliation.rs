@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use mcp_ide::chat::{ChatSession, SessionUsage};
-use mcp_ide::context::{CompactionRecord, ContextManager, ProjectionSpan, SourceRange};
-use mcp_ide::sessions::{SessionStore, TurnCommit, TurnFinalize, TurnToolEvent};
+use ann_harness::chat::{ChatSession, SessionUsage};
+use ann_harness::context::{CompactionRecord, ContextManager, ProjectionSpan, SourceRange};
+use ann_harness::sessions::{SessionStore, TurnCommit, TurnFinalize, TurnToolEvent};
 use serde_json::{json, Value};
 
 struct Fixture {
@@ -266,7 +266,7 @@ fn missing_turn_is_restored_in_order_and_never_attributed_to_a_summary() {
     }
     let turns: Vec<_> = ["one", "two", "three", "four"]
         .iter()
-        .map(|text| mcp_ide::context::CommittedTurn {
+        .map(|text| ann_harness::context::CommittedTurn {
             turn_ref: format!("op-{text}"),
             messages: vec![
                 json!({"role": "user", "content": text}),

@@ -29,7 +29,7 @@
 ## 5. Session, compaction, checkpoint recovery
 
 - Sessions under `<data_dir>/sessions/`; token/activity usage persists across resume, `/usage`/`/stats` report accumulated counters. New/forked sessions reset usage.
-- `/compact [instructions]`: model summary with local fallback; `PreCompact` hook can block; currently destructive replacement with summary (progressive archive limitation documented).
+- `/compact [instructions]`: built-in deterministic summary with full committed-history recovery; `PreCompact` hook can block; projection is replaced with a bounded checkpoint while history stays recoverable.
 - `/checkpoint`, `/rollback --preview`, `/rollback [--files|--conversation|--all] [--force]`; leftover `.restore.json` blocks restore until reviewed/forced; create recovery point first.
 - If a session JSON is corrupted, preserve file, restore from backup/export; store logs and skips unreadable records.
 

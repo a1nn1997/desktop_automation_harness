@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
+use ann_harness::mcp::http;
+use ann_harness::mcp::{McpClient, McpServer, ServerInfo};
+use ann_harness::tools::fs::{self as fs_tools, Workspace};
+use ann_harness::tools::web_tools::{self, WebConfig};
+use ann_harness::tools::ToolRegistry;
 use axum::extract::Form;
 use axum::response::Html;
 use axum::routing::{get, post};
-use mcp_ide::mcp::http;
-use mcp_ide::mcp::{McpClient, McpServer, ServerInfo};
-use mcp_ide::tools::fs::{self as fs_tools, Workspace};
-use mcp_ide::tools::web_tools::{self, WebConfig};
-use mcp_ide::tools::ToolRegistry;
 use serde_json::{json, Value};
 
 const PAGE: &str = r#"<html><head><title>Local Page</title><style>.x{}</style></head>
@@ -58,7 +58,7 @@ async fn http_mcp_requires_token_and_serves_json_rpc() {
         .await
         .unwrap();
     assert_eq!(h["status"], "ok");
-    assert_eq!(h["server"], "mcp-ide");
+    assert_eq!(h["server"], "ann-harness");
 
     // /mcp without the bearer token is rejected
     let unauthorized = client
@@ -237,8 +237,8 @@ async fn web_fetch_and_search_tools_work_against_local_server() {
 
 #[tokio::test]
 async fn http_universal_gateway_exposes_openai_compatible_models_and_chat() {
+    use ann_harness::tools::harness::{HarnessConfig, ModelGateway};
     use axum::routing::get as axum_get;
-    use mcp_ide::tools::harness::{HarnessConfig, ModelGateway};
 
     // Loopback upstream implementing the standard OpenAI-compatible surface.
     let upstream = axum::Router::new()

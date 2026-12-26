@@ -9,24 +9,16 @@
 //! permissions, session persistence and validation.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{bail, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
 use crate::chat::SessionUsage;
 use crate::tools::harness::{HarnessConfig, ModelGateway};
-
-pub const BRIDGE_HELPER_PROTOCOL: &str = "harness-compaction-bridge/v1";
-pub const BRIDGE_HELPER_SOURCE: &str = include_str!("../scripts/compaction_bridge.mjs");
 const DEFAULT_INPUT_BUDGET_TOKENS: usize = 128_000;
 const DEFAULT_OUTPUT_RESERVE_TOKENS: usize = 4_096;
 const DEFAULT_THRESHOLD_RATIO: f64 = 0.80;
@@ -35,11 +27,16 @@ const CHECKPOINT_PREAMBLE: &str = "This is an automatically generated checkpoint
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum CompactionBackend {
-    /// Optional Node.js compaction bridge (legacy config name `deepseek-harness`).
-    #[serde(rename = "node-bridge", alias = "deepseek-harness", alias = "dsh")]
-    NodeBridge,
-    #[serde(rename = "native")]
+    /// Built-in deterministic compactor. Legacy persisted values from older
+    /// releases are accepted as aliases and resolve to the built-in backend.
+    #[serde(
+        rename = "native",
+        alias = "node-bridge",
+        alias = "deepseek-harness",
+        alias = "dsh"
+    )]
     Native,
+    /// Select the built-in compactor automatically (the default).
     #[serde(rename = "auto")]
     #[default]
     Auto,
@@ -48,19 +45,18 @@ pub enum CompactionBackend {
 impl CompactionBackend {
     pub fn parse(raw: &str) -> Result<Self> {
         match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
-            "node-bridge" | "node" | "bridge" | "deepseek-harness" | "dsh" | "deepseek"
-            | "harness" => Ok(Self::NodeBridge),
-            "native" | "rust" => Ok(Self::Native),
-            "auto" | "" => Ok(Self::Auto),
-            other => {
-                bail!("unknown compaction backend `{other}` (use node-bridge, native or auto)")
-            }
+            "native" | "rust" | "auto" | "" | "node-bridge" | "node" | "bridge"
+            | "deepseek-harness" | "dsh" | "deepseek" | "harness" => Ok(match raw.trim() {
+                "" => Self::Auto,
+                _ if raw.trim().eq_ignore_ascii_case("auto") => Self::Auto,
+                _ => Self::Native,
+            }),
+            other => bail!("unknown compaction backend `{other}` (use auto or native)"),
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::NodeBridge => "node-bridge",
             Self::Native => "native",
             Self::Auto => "auto",
         }
@@ -961,18 +957,12 @@ pub struct ContextStatus {
 impl ContextStatus {
     pub fn backend_label(&self) -> String {
         match self.last_backend {
-            Some(actual) if actual != self.requested_backend => {
-                format!(
-                    "{} (fallback from {})",
-                    actual.as_str(),
-                    self.requested_backend.as_str()
-                )
+            Some(actual) if self.requested_backend == CompactionBackend::Auto => {
+                format!("{} (configured auto)", actual.as_str())
             }
             Some(actual) => actual.as_str().to_string(),
             None => match self.requested_backend {
-                CompactionBackend::Auto => {
-                    "auto (no compaction yet; bridge bridge preferred, native fallback)".into()
-                }
+                CompactionBackend::Auto => "auto (no compaction yet; built-in compactor)".into(),
                 other => format!("{} (no compaction yet)", other.as_str()),
             },
         }
@@ -1060,23 +1050,11 @@ impl ContextStatus {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CompactionOptions {
     pub instructions: Option<String>,
     pub cancel: Arc<AtomicBool>,
     pub request_id: String,
-    pub bridge_root_override: Option<PathBuf>,
-}
-
-impl Default for CompactionOptions {
-    fn default() -> Self {
-        Self {
-            instructions: None,
-            cancel: Arc::new(AtomicBool::new(false)),
-            request_id: format!("ctx-{}", uuid::Uuid::new_v4().simple()),
-            bridge_root_override: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -1117,125 +1095,6 @@ fn ensure_not_cancelled(flag: &Arc<AtomicBool>) -> std::result::Result<(), Compa
     } else {
         Ok(())
     }
-}
-
-fn node_available(node: &str) -> bool {
-    std::process::Command::new(node)
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-fn find_bridge_scope(root: &Path) -> Option<PathBuf> {
-    let candidates = [
-        root.to_path_buf(),
-        root.join("@deepseek-ai"),
-        root.join("node_modules").join("@deepseek-ai"),
-    ];
-    for candidate in candidates {
-        if candidate
-            .join("dsh-compaction-basic")
-            .join("package.json")
-            .is_file()
-            && candidate.join("dsh-llm").join("package.json").is_file()
-            && candidate
-                .join("dsh-session-store")
-                .join("package.json")
-                .is_file()
-            && candidate
-                .join("dsh-session-persistence-jsonl")
-                .join("package.json")
-                .is_file()
-        {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-/// Discover the installed public bridge package scope from config, explicit env
-/// variables, or node_modules directories near the workspace/current directory.
-pub fn discover_bridge_root(cfg: &HarnessConfig, override_root: Option<&Path>) -> Option<PathBuf> {
-    let mut tried: Vec<PathBuf> = Vec::new();
-    let mut push = |p: PathBuf| {
-        if !tried.iter().any(|x| x == &p) {
-            tried.push(p);
-        }
-    };
-    if let Some(p) = cfg
-        .node_bridge_root
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        push(PathBuf::from(p));
-    }
-    if let Some(p) = override_root {
-        push(p.to_path_buf());
-    }
-    for key in [
-        "HARNESS_NODE_BRIDGE_ROOT",
-        "bridge_PACKAGE_ROOT",
-        "HARNESS_bridge_PACKAGE_ROOT",
-    ] {
-        if let Ok(v) = std::env::var(key) {
-            if !v.trim().is_empty() {
-                push(PathBuf::from(v.trim()));
-            }
-        }
-    }
-    let mut bases = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
-        bases.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            bases.push(parent.to_path_buf());
-        }
-    }
-    // Only walk a bounded number of ancestors looking for a project-local install.
-    for base in bases {
-        let mut cur = Some(base.as_path());
-        for _ in 0..6 {
-            let Some(dir) = cur else { break };
-            tried.push(dir.join("node_modules").join("@deepseek-ai"));
-            cur = dir.parent();
-        }
-    }
-    tried
-        .into_iter()
-        .find_map(|candidate| find_bridge_scope(&candidate))
-}
-
-fn bridge_root_unavailable_reason(cfg: &HarnessConfig, override_root: Option<&Path>) -> String {
-    let configured = cfg
-        .node_bridge_root
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("harness.node_bridge_root=`{s}`"))
-        .or_else(|| override_root.map(|p| format!("override root `{}`", p.display())))
-        .unwrap_or_else(|| "no configured replacement path".into());
-    format!(
-        "Compaction bridge backend unavailable: installed @deepseek-ai packages (dsh-compaction-basic, dsh-llm, dsh-llm-pi-ai, dsh-session-store, dsh-session-persistence-jsonl, dsh-session-data-persisted) were not found ({configured}). Set harness.node_bridge_root or HARNESS_NODE_BRIDGE_ROOT to node_modules/@deepseek-ai, install all packages, or select compaction_backend \"native\" / \"auto\"."
-    )
-}
-
-fn bridge_root_unavailable_brief(cfg: &HarnessConfig, override_root: Option<&Path>) -> String {
-    let configured = cfg
-        .node_bridge_root
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("configured root `{s}`"))
-        .or_else(|| override_root.map(|p| format!("override root `{}`", p.display())))
-        .unwrap_or_else(|| "no config/env root".into());
-    format!(
-        "installed @deepseek-ai packages not found ({configured}); set harness.node_bridge_root or HARNESS_NODE_BRIDGE_ROOT"
-    )
 }
 
 fn sanitize_summary(summary: &str) -> String {
@@ -2480,354 +2339,9 @@ pub(crate) fn fit_schemas<T>(
     (fitted, omitted)
 }
 
-/// Private temporary directory removed on drop.
-struct ScratchDir(PathBuf);
-
-impl ScratchDir {
-    fn create() -> std::io::Result<Self> {
-        let path =
-            std::env::temp_dir().join(format!("harness-bridge-{}", uuid::Uuid::new_v4().simple()));
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for ScratchDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-async fn run_bridge_helper(
-    cfg: &HarnessConfig,
-    scope: &Path,
-    model: &str,
-    messages: &[(ProjectionSpan, Value)],
-    capacity: &ContextCapacity,
-    options: &CompactionOptions,
-) -> std::result::Result<BridgeHelperResponse, CompactionFailure> {
-    ensure_not_cancelled(&options.cancel)?;
-    let node = std::env::var("HARNESS_NODE_BIN")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "node".into());
-    if !node_available(&node) {
-        return Err(CompactionFailure {
-            cancelled: false,
-            message: format!(
-                "Compaction bridge backend unavailable: Node.js executable `{node}` was not found. Install Node.js or select compaction_backend \"native\" / \"auto\"."
-            ),
-        });
-    }
-    let payload_messages: Vec<Value> = messages
-        .iter()
-        .map(|(span, message)| {
-            json!({
-                "seq": span.start,
-                "seq_end": span.end,
-                "role": message.get("role").and_then(Value::as_str).unwrap_or("user"),
-                "content": message.get("content").cloned().unwrap_or(Value::Null),
-                "tool_calls": message.get("tool_calls").cloned().unwrap_or(Value::Null),
-                "tool_call_id": message.get("tool_call_id").cloned().unwrap_or(Value::Null),
-                "source": span.summary_id.as_ref().map(|_| "compaction").unwrap_or("history"),
-            })
-        })
-        .collect();
-    let window = capacity
-        .window_tokens
-        .unwrap_or_else(|| {
-            capacity
-                .input_budget
-                .saturating_add(capacity.output_reserve)
-                .max(4096)
-        })
-        .max(1024);
-    let headroom = (window / 32).clamp(64, 8_192);
-    let max_tokens = (capacity.target_tokens / 2)
-        .clamp(128, (window / 4).max(128))
-        .min(
-            window
-                .saturating_sub(capacity.output_reserve)
-                .saturating_sub(headroom)
-                .max(64),
-        );
-    let request_id = if options.request_id.trim().is_empty() {
-        format!("ctx-{}", uuid::Uuid::new_v4().simple())
-    } else {
-        options.request_id.clone()
-    };
-    let mut sensitive_values: Vec<Value> = messages.iter().map(|(_, m)| m.clone()).collect();
-    // Include the configured credential (config file or environment) in the
-    // redaction set even if the provider echoes it back in an error message.
-    let mut sensitive = crate::tools::harness::collect_sensitive_fragments(
-        &sensitive_values,
-        cfg.api_key.as_deref(),
-    );
-    for var in ["DEEPSEEK_API_KEY", "HARNESS_API_KEY", "OPENCODE_API_KEY"] {
-        if let Ok(key) = std::env::var(var) {
-            if key.trim().len() >= 4 {
-                sensitive.push(key.trim().to_string());
-            }
-        }
-    }
-    sensitive_values.clear();
-    let request = json!({
-        "protocol": BRIDGE_HELPER_PROTOCOL,
-        "request_id": request_id,
-        "node_bridge_root": scope,
-        "model": model,
-        "base_url": cfg.base_url,
-        "context_window_tokens": window,
-        "threshold_ratio": capacity.threshold_ratio,
-        "headroom_tokens": headroom,
-        "max_tokens": max_tokens,
-        "focus": options.instructions.clone().unwrap_or_default(),
-        "messages": payload_messages,
-    });
-    let body = serde_json::to_vec(&request).map_err(|e| CompactionFailure {
-        cancelled: false,
-        message: format!("could not encode Compaction bridge request: {e}"),
-    })?;
-    // The helper keeps its scratch session here. Owning the directory on this
-    // side removes it even when the helper is killed on cancellation/timeout.
-    let scratch = ScratchDir::create().map_err(|e| CompactionFailure {
-        cancelled: false,
-        message: format!("could not create a private directory for the bridge helper: {e}"),
-    })?;
-    let mut cmd = Command::new(&node);
-    cmd.arg("--input-type=module")
-        .arg("-e")
-        .arg(BRIDGE_HELPER_SOURCE)
-        // Clear ambient environment and pass only the configured provider
-        // credential and the minimal PATH needed to run Node.
-        .env_clear()
-        .env(
-            "PATH",
-            std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into()),
-        )
-        .env("TMPDIR", &scratch.0)
-        .env(
-            "HARNESS_BRIDGE_PROVIDER_KEY",
-            crate::tools::harness::is_local_url(&cfg.base_url)
-                .then(|| cfg.api_key.clone().unwrap_or_else(|| "local-no-key".into()))
-                .or_else(|| cfg.api_key.clone())
-                .unwrap_or_else(|| "missing-provider-key".into()),
-        )
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let _active = crate::metrics::HelperGuard::new();
-    let mut child = cmd.spawn().map_err(|e| CompactionFailure {
-        cancelled: false,
-        message: format!("could not start Compaction bridge helper with `{node}`: {e}"),
-    })?;
-    if let Some(mut stdin) = child.stdin.take() {
-        if let Err(e) = stdin.write_all(&body).await {
-            return Err(CompactionFailure {
-                cancelled: false,
-                message: format!("could not send compaction request to bridge helper: {e}"),
-            });
-        }
-    }
-    let wait_fut = child.wait_with_output();
-    tokio::pin!(wait_fut);
-    let cancel = options.cancel.clone();
-    let wait_cancel = async move {
-        loop {
-            if cancel.load(Ordering::SeqCst) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    let timeout = Duration::from_secs(cfg.request_timeout_secs.max(5).saturating_add(10));
-    let output = tokio::select! {
-        _ = wait_cancel => {
-            // Returning drops the wait future and Child with kill_on_drop(true).
-            return Err(cancelled_failure());
-        }
-        res = &mut wait_fut => match res {
-            Ok(out) => out,
-            Err(e) => return Err(CompactionFailure {
-                cancelled: false,
-                message: format!(
-                    "Compaction bridge failed [{}]: helper failed: {}; summary was not applied",
-                    crate::tools::harness::ProviderErrorKind::Connection.as_str(),
-                    crate::tools::harness::sanitize_provider_text(&format!("{e}"), &sensitive)
-                ),
-            }),
-        },
-        _ = tokio::time::sleep(timeout) => {
-            return Err(CompactionFailure {
-                cancelled: false,
-                message: format!(
-                    "Compaction bridge failed [{}]: helper timed out after {}s; summary was not applied",
-                    crate::tools::harness::ProviderErrorKind::Timeout.as_str(),
-                    timeout.as_secs()
-                ),
-            });
-        }
-    };
-    if is_cancelled(&options.cancel) {
-        return Err(cancelled_failure());
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let parsed: BridgeHelperResponse = serde_json::from_str(stdout.trim()).map_err(|e| {
-        let stderr_clean = crate::tools::harness::sanitize_provider_text(stderr.trim(), &sensitive);
-        let detail = crate::tools::truncate_chars(&stderr_clean, 400);
-        let raw_hint = format!("{} {}", stderr.trim(), stdout.trim());
-        let kind = crate::tools::harness::classify_provider_error(None, None, &raw_hint);
-        CompactionFailure {
-            cancelled: false,
-            message: if detail.is_empty() {
-                format!("Compaction bridge failed [{}]: helper returned invalid JSON: {e}", kind.as_str())
-            } else {
-                format!(
-                    "Compaction bridge failed [{}]: helper returned invalid JSON: {e} (stderr: {detail})",
-                    kind.as_str()
-                )
-            },
-        }
-    })?;
-    if parsed.protocol != BRIDGE_HELPER_PROTOCOL
-        || parsed.request_id.as_deref() != Some(request_id.as_str())
-    {
-        return Err(CompactionFailure {
-            cancelled: false,
-            message:
-                "Compaction bridge helper response protocol/request_id mismatch; summary rejected"
-                    .into(),
-        });
-    }
-    if !parsed.ok {
-        let err = parsed.error.unwrap_or_default();
-        let effective_code = err
-            .cause_code
-            .as_deref()
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .or_else(|| {
-                if err.code.trim().is_empty() {
-                    None
-                } else {
-                    Some(err.code.as_str())
-                }
-            });
-        let class_text = format!(
-            "{} {} {}",
-            err.code,
-            err.cause_code.as_deref().unwrap_or(""),
-            err.cause_chain.as_deref().unwrap_or("")
-        );
-        let kind = crate::tools::harness::classify_provider_error(
-            err.status,
-            effective_code,
-            &format!(
-                "{class_text} {} {}",
-                err.message,
-                err.cause_message.as_deref().unwrap_or("")
-            ),
-        );
-        let cause = err
-            .cause_message
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty());
-        // If the helper returned the bridge's generic wrapper as message but also
-        // supplied an underlying cause message, preserve the underlying error.
-        let detail_raw = if matches!(
-            err.code.as_str(),
-            "summary" | "busy" | "changed" | "commit" | "persistence"
-        ) {
-            cause.unwrap_or_else(|| {
-                if err.message.trim().is_empty() {
-                    "unknown error"
-                } else {
-                    err.message.as_str()
-                }
-            })
-        } else if !err.message.trim().is_empty() {
-            err.message.as_str()
-        } else {
-            cause.unwrap_or("unknown error")
-        };
-        let detail = crate::tools::harness::sanitize_provider_text(detail_raw, &sensitive);
-        let mut message = format!("Compaction bridge failed [{}]: {}", kind.as_str(), detail);
-        if let Some(status) = err.status {
-            message.push_str(&format!(" (provider HTTP {status})"));
-        }
-        if !err.actionable.is_empty() {
-            let action = crate::tools::harness::sanitize_provider_text(&err.actionable, &sensitive);
-            message.push_str(&format!(" Action: {action}"));
-        }
-        return Err(CompactionFailure {
-            cancelled: false,
-            message,
-        });
-    }
-    if parsed
-        .summary
-        .as_deref()
-        .map(|s| s.trim().is_empty())
-        .unwrap_or(true)
-    {
-        return Err(CompactionFailure {
-            cancelled: false,
-            message: format!(
-                "Compaction bridge failed [{}]: provider returned an empty summary; summary rejected and projection unchanged",
-                crate::tools::harness::ProviderErrorKind::IneffectiveSummarization.as_str()
-            ),
-        });
-    }
-    Ok(parsed)
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct BridgeHelperError {
-    #[serde(default)]
-    code: String,
-    #[serde(default)]
-    message: String,
-    #[serde(default)]
-    actionable: String,
-    #[serde(default)]
-    cause_code: Option<String>,
-    #[serde(default)]
-    cause_message: Option<String>,
-    #[serde(default)]
-    cause_chain: Option<String>,
-    #[serde(default)]
-    status: Option<u16>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct BridgeHelperResponse {
-    #[serde(default)]
-    protocol: String,
-    #[serde(default)]
-    request_id: Option<String>,
-    #[serde(default)]
-    ok: bool,
-    #[serde(default)]
-    summary: Option<String>,
-    #[serde(default)]
-    error: Option<BridgeHelperError>,
-    #[serde(default)]
-    package_version: Option<String>,
-    #[serde(default)]
-    compaction_id: Option<String>,
-}
-
 /// Compact the oldest prefix of the current projection into a bounded summary.
-/// The full committed history is never modified. Explicit `node-bridge`
-/// mode returns an actionable error on failure; `auto` falls back to native with
-/// a labeled degraded reason when the bridge is unavailable or fails.
+/// The full committed history is never modified. Compaction uses the built-in
+/// deterministic compactor, so it works offline and with every provider.
 pub async fn compact_projection(
     context: &mut ContextManager,
     messages: &mut Vec<Value>,
@@ -2891,142 +2405,29 @@ pub async fn compact_projection(
     } else {
         harness.provider_label()
     };
-    let mut fallback_reason: Option<String> = None;
-    let mut backend = requested;
-    let mut summary = String::new();
+    let max_chars = summary_budget.saturating_mul(4).clamp(512, 12_000);
+    // Yield/check cancellation between chunks so cancellation is effective even
+    // for fast deterministic native summarization.
+    for _ in 0..4 {
+        ensure_not_cancelled(&options.cancel)?;
+        tokio::task::yield_now().await;
+    }
+    let summary = native_summary(
+        &source_messages(context, &compacted_messages),
+        options.instructions.as_deref(),
+        max_chars,
+    );
+    let estimate = estimate_text_tokens(&summary);
     let mut usage = SessionUsage {
         requests: 1,
         ..Default::default()
     };
-    let mut package_version: Option<String> = None;
-    let mut remote_id: Option<String> = None;
-
-    match requested {
-        CompactionBackend::Native => {
-            ensure_not_cancelled(&options.cancel)?;
-            let max_chars = summary_budget.saturating_mul(4).clamp(512, 12_000);
-            // Yield/check cancellation between chunks so cancellation is
-            // effective even for deterministic native summarization.
-            for _ in 0..4 {
-                ensure_not_cancelled(&options.cancel)?;
-                tokio::task::yield_now().await;
-            }
-            summary = native_summary(
-                &source_messages(context, &compacted_messages),
-                options.instructions.as_deref(),
-                max_chars,
-            );
-            let estimate = estimate_text_tokens(&summary);
-            usage.prompt_tokens = compacted_messages
-                .iter()
-                .map(|(_, m)| estimate_value_tokens(m) as u64)
-                .sum();
-            usage.completion_tokens = estimate as u64;
-            usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
-        }
-        CompactionBackend::NodeBridge => {
-            let scope = discover_bridge_root(cfg, options.bridge_root_override.as_deref())
-                .ok_or_else(|| CompactionFailure {
-                    cancelled: false,
-                    message: bridge_root_unavailable_reason(
-                        cfg,
-                        options.bridge_root_override.as_deref(),
-                    ),
-                })?;
-            let response =
-                run_bridge_helper(cfg, &scope, &model, &compacted_messages, &capacity, options)
-                    .await?;
-            ensure_not_cancelled(&options.cancel)?;
-            summary = response.summary.unwrap_or_default();
-            package_version = response.package_version;
-            remote_id = response.compaction_id;
-            let estimate = estimate_text_tokens(&summary) as u64;
-            usage.prompt_tokens = compacted_messages
-                .iter()
-                .map(|(_, m)| estimate_value_tokens(m) as u64)
-                .sum();
-            usage.completion_tokens = estimate;
-            usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
-        }
-        CompactionBackend::Auto => {
-            let scope = discover_bridge_root(cfg, options.bridge_root_override.as_deref());
-            let mut use_native = scope.is_none();
-            if let Some(scope) = scope {
-                match run_bridge_helper(
-                    cfg,
-                    &scope,
-                    &model,
-                    &compacted_messages,
-                    &capacity,
-                    options,
-                )
-                .await
-                {
-                    Ok(response) => {
-                        ensure_not_cancelled(&options.cancel)?;
-                        backend = CompactionBackend::NodeBridge;
-                        summary = response.summary.unwrap_or_default();
-                        package_version = response.package_version;
-                        remote_id = response.compaction_id;
-                        let estimate = estimate_text_tokens(&summary) as u64;
-                        usage.prompt_tokens = compacted_messages
-                            .iter()
-                            .map(|(_, m)| estimate_value_tokens(m) as u64)
-                            .sum();
-                        usage.completion_tokens = estimate;
-                        usage.total_tokens =
-                            usage.prompt_tokens.saturating_add(usage.completion_tokens);
-                    }
-                    Err(failure) if failure.cancelled => return Err(failure),
-                    Err(failure) => {
-                        use_native = true;
-                        fallback_reason = Some(format!(
-                            "Compaction bridge failed ({}); used native fallback",
-                            crate::tools::truncate_chars(&failure.message, 240)
-                        ));
-                    }
-                }
-            } else {
-                backend = CompactionBackend::Native;
-                fallback_reason = Some(bridge_root_unavailable_brief(
-                    cfg,
-                    options.bridge_root_override.as_deref(),
-                ));
-            }
-            if use_native {
-                backend = CompactionBackend::Native;
-                if fallback_reason.is_none() {
-                    fallback_reason = Some(bridge_root_unavailable_brief(
-                        cfg,
-                        options.bridge_root_override.as_deref(),
-                    ));
-                }
-                ensure_not_cancelled(&options.cancel)?;
-                let max_chars = summary_budget.saturating_mul(4).clamp(512, 12_000);
-                summary = native_summary(
-                    &source_messages(context, &compacted_messages),
-                    options.instructions.as_deref(),
-                    max_chars,
-                );
-                let estimate = estimate_text_tokens(&summary) as u64;
-                usage.prompt_tokens = compacted_messages
-                    .iter()
-                    .map(|(_, m)| estimate_value_tokens(m) as u64)
-                    .sum();
-                usage.completion_tokens = estimate;
-                usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
-            }
-        }
-    }
-
-    if fallback_reason.is_some() {
-        tracing::warn!(
-            event = "context_backend_fallback",
-            requested = requested.as_str(),
-            backend = backend.as_str(),
-            "compaction used the fallback backend"
-        );
-    }
+    usage.prompt_tokens = compacted_messages
+        .iter()
+        .map(|(_, m)| estimate_value_tokens(m) as u64)
+        .sum();
+    usage.completion_tokens = estimate as u64;
+    usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
     finish_compaction(
         context,
         messages,
@@ -3036,15 +2437,15 @@ pub async fn compact_projection(
         source_range,
         retained_range,
         requested,
-        backend,
-        fallback_reason,
-        requested == CompactionBackend::Auto && backend != CompactionBackend::NodeBridge,
+        CompactionBackend::Native,
+        None,
+        false,
         summary,
         model,
         provider,
         usage,
-        package_version,
-        remote_id,
+        None,
+        None,
     )
 }
 
@@ -3116,22 +2517,6 @@ fn finish_compaction(
                 overhead_tokens.saturating_add(estimate_messages_tokens(&new_projection));
         }
     }
-    // If the framed bridge summary did not shrink the projection at all and the
-    // projection is not tiny, fail closed and preserve the previous projection.
-    if after_tokens >= before_tokens
-        && before_messages > 1
-        && backend == CompactionBackend::NodeBridge
-    {
-        return Err(CompactionFailure {
-            cancelled: false,
-            message: format!(
-                "Compaction bridge failed [{}]: could not produce a smaller projection ({} -> {} tokens); previous projection preserved",
-                crate::tools::harness::ProviderErrorKind::IneffectiveSummarization.as_str(),
-                before_tokens,
-                after_tokens
-            ),
-        });
-    }
     context.projection_version = context.projection_version.saturating_add(1);
     let record = CompactionRecord {
         id: compaction_id,
@@ -3171,7 +2556,7 @@ fn finish_compaction(
         record,
         before_messages,
         after_messages,
-        used_model: backend == CompactionBackend::NodeBridge,
+        used_model: false,
         summary,
     }))
 }
@@ -3248,7 +2633,6 @@ pub async fn prepare_projection(
                     .clone()
                     .map(|id| format!("{id}-{attempts}"))
                     .unwrap_or_else(|| format!("ctx-{}", uuid::Uuid::new_v4().simple())),
-                bridge_root_override: None,
             };
             match compact_projection(
                 context,
@@ -3500,23 +2884,29 @@ mod tests {
     }
 
     #[test]
-    fn backend_selection_explicit_and_auto_reasons() {
+    fn backend_selection_uses_built_in_compactor_and_accepts_legacy_aliases() {
         let mut cfg = cfg_with_budget(4096);
-        cfg.compaction_backend = Some("node-bridge".into());
+        cfg.compaction_backend = Some("native".into());
         assert_eq!(
             effective_requested_backend(CompactionBackend::Auto, &cfg),
-            CompactionBackend::NodeBridge
+            CompactionBackend::Native
         );
         assert_eq!(
             CompactionBackend::parse("native").unwrap(),
             CompactionBackend::Native
         );
+        for legacy in ["node-bridge", "deepseek-harness", "dsh", "bridge"] {
+            assert_eq!(
+                CompactionBackend::parse(legacy).unwrap(),
+                CompactionBackend::Native,
+                "{legacy}"
+            );
+        }
+        assert_eq!(
+            CompactionBackend::parse("auto").unwrap(),
+            CompactionBackend::Auto
+        );
         assert!(CompactionBackend::parse("bogus").is_err());
-        let reason = bridge_root_unavailable_reason(&cfg, Some(Path::new("/definitely/missing")));
-        assert!(reason.contains("Compaction bridge backend unavailable"));
-        assert!(reason.contains("compaction_backend \"native\""));
-        let brief = bridge_root_unavailable_brief(&cfg, Some(Path::new("/definitely/missing")));
-        assert!(brief.contains("installed @deepseek-ai packages not found"));
     }
 
     #[tokio::test]
@@ -3586,45 +2976,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn explicit_dsh_unavailable_errors_without_mutating_projection() {
+    async fn legacy_node_backend_uses_built_in_compactor_without_degradation() {
         let mut cfg = cfg_with_budget(512);
         cfg.compaction_backend = Some("node-bridge".into());
-        cfg.node_bridge_root = Some("/definitely/missing/dsh".into());
-        let harness = fake_harness(&cfg);
-        let mut context = ContextManager::default();
-        let mut messages = (0..20)
-            .map(|i| {
-                let m = json!({"role":"user","content":format!("goal {i} never lose this")});
-                context.sync_message(m.clone(), i, "turn");
-                m
-            })
-            .collect::<Vec<_>>();
-        let before = messages.clone();
-        let err = compact_projection(
-            &mut context,
-            &mut messages,
-            &cfg,
-            &harness,
-            &CompactionOptions::default(),
-            0,
-            true,
-        )
-        .await
-        .unwrap_err();
-        assert!(!err.cancelled);
-        assert!(err
-            .message
-            .contains("Compaction bridge backend unavailable"));
-        assert!(err.message.contains("native"));
-        assert_eq!(messages, before);
-        assert_eq!(context.history.len(), 20);
-    }
-
-    #[tokio::test]
-    async fn auto_backend_labels_native_fallback_reason() {
-        let mut cfg = cfg_with_budget(512);
-        cfg.compaction_backend = Some("auto".into());
-        cfg.node_bridge_root = Some("/definitely/missing/dsh".into());
         let harness = fake_harness(&cfg);
         let mut context = ContextManager::default();
         let mut messages = Vec::new();
@@ -3649,17 +3003,12 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
-        assert_eq!(outcome.record.requested_backend, CompactionBackend::Auto);
+        assert_eq!(outcome.record.requested_backend, CompactionBackend::Native);
         assert_eq!(outcome.record.backend, CompactionBackend::Native);
-        assert!(outcome.record.degraded);
-        assert!(outcome
-            .record
-            .fallback_reason
-            .as_deref()
-            .unwrap()
-            .contains("installed @deepseek-ai packages not found"));
+        assert!(!outcome.record.degraded);
+        assert!(outcome.record.fallback_reason.is_none());
         let status = context.status(&cfg, 0);
-        assert!(status.backend_label().contains("fallback from auto"));
+        assert!(status.backend_label().contains("native"));
     }
 
     #[tokio::test]

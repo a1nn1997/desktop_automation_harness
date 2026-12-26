@@ -1,4 +1,4 @@
-use mcp_ide::{config::Config, AppRuntime};
+use ann_harness::{config::Config, AppRuntime};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -34,8 +34,8 @@ async fn idle_scheduler_does_not_pin_the_runtime() {
 
 #[tokio::test]
 async fn independent_http_calls_do_not_hold_a_transport_lock_over_io() {
+    use ann_harness::mcp::McpClient;
     use axum::{routing::post, Json, Router};
-    use mcp_ide::mcp::McpClient;
     use serde_json::{json, Value};
     use tokio::sync::Barrier;
     use tokio::time::{timeout, Duration};

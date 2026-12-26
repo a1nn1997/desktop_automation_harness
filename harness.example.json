@@ -11,7 +11,7 @@
     "provider": null,
     "timeout_secs": 30,
     "max_fetch_chars": 40000,
-    "user_agent": "mcp-ide/0.1 (+https://github.com/mcp-ide)",
+    "user_agent": "ann-harness/0.2",
     "ddg_endpoint": "https://html.duckduckgo.com/html/"
   },
   "harness": {
@@ -26,7 +26,7 @@
     "reasoning_effort": null
   },
   "freefall": {
-    "enabled": true,
+    "enabled": false,
     "command": "freefall",
     "args": [
       "mcp"
@@ -35,12 +35,13 @@
     "token": null,
     "port": 8765,
     "env": {},
-    "auto_discover": true
+    "auto_discover": false
   },
   "agents": {
-    "program": "opencode",
-    "use_opencode_flags": true,
-    "args": [],
+    "program": "harness",
+    "args": [
+      "run"
+    ],
     "default_model": null,
     "default_agent": null,
     "max_concurrent": 4,

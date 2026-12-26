@@ -2327,6 +2327,7 @@ mod tests {
         let agent_cfg = crate::agent_orchestration::AgentConfig {
             program: fake.to_string_lossy().to_string(),
             use_opencode_flags: false,
+            args: Vec::new(),
             ..Default::default()
         };
         let agents = AgentManager::new(agent_cfg, ws.root());

@@ -187,7 +187,7 @@ the server process the conversation again.
 
 ### Measuring reuse
 
-- **Token usage (P2).** Local servers, OpenAI and DeepSeek are asked for usage
+- **Token usage (P2).** OpenAI-compatible providers are asked for usage
   while streaming. With Ollama it was always 0 before. Other providers are not
   asked, because some reject unknown fields.
 - **Cached tokens (P1).** If the provider reports them, they are logged at debug

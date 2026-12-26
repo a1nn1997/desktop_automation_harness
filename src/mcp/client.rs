@@ -303,7 +303,7 @@ impl McpClient {
         let params = json!({
             "protocolVersion": LATEST_PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": Implementation { name: "mcp-ide".into(), version: env!("CARGO_PKG_VERSION").into() },
+            "clientInfo": Implementation { name: "ann-harness".into(), version: env!("CARGO_PKG_VERSION").into() },
         });
         let result = self
             .request_with_timeout("initialize", params, INIT_TIMEOUT)

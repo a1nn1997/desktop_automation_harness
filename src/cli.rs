@@ -17,26 +17,26 @@ use crate::AppRuntime;
 #[command(
     name = "harness",
     version,
-    about = "Ann Harness — unified MCP IDE: local CLI app, MCP gateway, agent integrations and desktop UI",
-    long_about = "Ann Harness is a local CLI-based MCP IDE. Run `harness` with no command to open the interactive shell, \
-                  `harness install` to add it to your Linux application launcher, or `harness serve-stdio` to expose \
-                  its tools to MCP clients."
+    about = "Ann Harness — vendor-neutral local AI agent harness, model gateway and MCP server",
+    long_about = "Ann Harness is a local AI agent harness with a universal OpenAI-compatible model gateway and MCP server. \
+                  Run `harness` with no command to open the interactive shell, `harness install` to add it to your \
+                  Linux application launcher, or `harness serve-stdio` to expose its tools to MCP clients."
 )]
 struct Cli {
     /// Path to a JSON config file
-    #[arg(long, global = true, env = "MCP_IDE_CONFIG")]
+    #[arg(long, global = true, env = "HARNESS_CONFIG")]
     config: Option<PathBuf>,
     /// Workspace root directory (defaults to config or current directory)
-    #[arg(long, global = true, env = "MCP_IDE_WORKSPACE")]
+    #[arg(long, global = true, env = "HARNESS_WORKSPACE")]
     workspace: Option<PathBuf>,
 
-    /// Print a single response and exit (Claude Code `-p` / OpenCode `-p` format)
+    /// Print a single response and exit
     #[arg(short = 'p', long = "prompt", value_name = "PROMPT")]
     prompt: Option<String>,
-    /// Model to use for this invocation (Claude `--model` / OpenCode `-m`)
+    /// Model to use for this invocation
     #[arg(short = 'm', long = "model", global = true, value_name = "MODEL")]
     model: Option<String>,
-    /// Use a named model preset bucket entry (Ollama, OpenCode Go, OpenCode or Sarvam AI) for this run
+    /// Use a named model preset (Ollama, hosted provider presets or a custom endpoint) for this run
     #[arg(
         long,
         visible_alias = "model-preset",
@@ -44,16 +44,16 @@ struct Cli {
         value_name = "NAME"
     )]
     local_model: Option<String>,
-    /// Continue the most recent session in this workspace (OpenCode `-c`)
+    /// Continue the most recent session in this workspace
     #[arg(short = 'c', long = "continue", global = true)]
     continue_session: bool,
-    /// Resume a session ID (or prefix); creates it if missing (OpenCode `-s`)
+    /// Resume a session ID (or prefix); creates it if missing
     #[arg(short = 's', long = "session", global = true, value_name = "ID")]
     session: Option<String>,
-    /// Resume a session by ID (Claude Code `--resume` format)
+    /// Resume a session by ID
     #[arg(short = 'r', long = "resume", global = true, value_name = "ID")]
     resume: Option<String>,
-    /// Use a specific session ID, creating it if missing (Claude Code `--session-id`)
+    /// Use a specific session ID, creating it if missing
     #[arg(long = "session-id", global = true, value_name = "ID")]
     session_id: Option<String>,
     /// Non-interactive output format: default (text), json or stream-json
@@ -65,7 +65,7 @@ struct Cli {
         value_name = "FORMAT"
     )]
     format: String,
-    /// Auto-approve workspace edits (OpenCode `--auto`, Claude `--dangerously-skip-permissions`)
+    /// Auto-approve workspace edits
     #[arg(
         long = "auto",
         visible_alias = "dangerously-skip-permissions",
@@ -78,7 +78,7 @@ struct Cli {
     /// Agent mode for this run: build (default) or plan
     #[arg(long = "agent", global = true, value_name = "AGENT")]
     agent: Option<String>,
-    /// Fork the resumed session into a new session before running (Claude `--fork-session`)
+    /// Fork the resumed session into a new session before running
     #[arg(long, global = true, visible_alias = "fork-session")]
     fork: bool,
     /// Attach a context file to the prompt (repeatable, `-f file`)
@@ -90,16 +90,16 @@ struct Cli {
     /// Show model thinking/reasoning output in the CLI
     #[arg(long, global = true)]
     thinking: bool,
-    /// Add a directory to the workspace file-access roots (repeatable, Claude `--add-dir`)
+    /// Add a directory to the workspace file-access roots (repeatable)
     #[arg(long = "add-dir", global = true, value_name = "DIR")]
     add_dirs: Vec<PathBuf>,
-    /// Limit the number of agent steps per turn (Claude `--max-turns`)
+    /// Limit the number of agent steps per turn
     #[arg(long = "max-turns", global = true, value_name = "N")]
     max_turns: Option<usize>,
-    /// Replace the base system prompt for this invocation (Claude `--system-prompt`)
+    /// Replace the base system prompt for this invocation
     #[arg(long = "system-prompt", global = true, value_name = "TEXT")]
     system_prompt: Option<String>,
-    /// Append text to the base system prompt for this invocation (Claude `--append-system-prompt`)
+    /// Append text to the base system prompt for this invocation
     #[arg(long = "append-system-prompt", global = true, value_name = "TEXT")]
     append_system_prompt: Option<String>,
 
@@ -112,14 +112,14 @@ struct Cli {
 #[command(
     name = "harness-ui",
     version,
-    about = "Ann Harness desktop app — autonomous co-work, chat agent + MCP IDE window"
+    about = "Ann Harness desktop app — local agent workspace, chat and co-work"
 )]
 struct UiCli {
     /// Path to a JSON config file
-    #[arg(long, env = "MCP_IDE_CONFIG")]
+    #[arg(long, env = "HARNESS_CONFIG")]
     config: Option<PathBuf>,
     /// Workspace root directory (defaults to config or current directory)
-    #[arg(long, env = "MCP_IDE_WORKSPACE")]
+    #[arg(long, env = "HARNESS_WORKSPACE")]
     workspace: Option<PathBuf>,
     /// Restricted startup permission mode: default, acceptEdits, plan, readOnly or bypassPermissions
     #[arg(long = "permission-mode", value_name = "MODE")]
@@ -161,7 +161,7 @@ enum Commands {
     /// Interactive CLI shell (default when no command is given)
     #[command(alias = "shell")]
     Repl,
-    /// Run a single prompt non-interactively (OpenCode `run` / Claude Code `-p` format)
+    /// Run a single prompt non-interactively
     Run {
         /// Message text; all positional words are joined with spaces
         #[arg(value_name = "MESSAGE")]
@@ -170,19 +170,19 @@ enum Commands {
         #[arg(short = 'p', long = "prompt", value_name = "PROMPT")]
         prompt: Option<String>,
     },
-    /// List models available from the active provider (OpenCode `models` format)
+    /// List models available from the active provider
     Models {
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
     },
-    /// Show usage statistics across persisted sessions (OpenCode `stats` format)
+    /// Show usage statistics across persisted sessions
     Stats {
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
     },
-    /// Manage persisted sessions (OpenCode `session list|delete|export|import` format)
+    /// Manage persisted sessions
     #[command(subcommand)]
     Session(SessionCommand),
     /// Install the `harness` binary, `.desktop` launcher and icon for the current user (~/.local)
@@ -209,7 +209,7 @@ enum Commands {
         #[arg(long)]
         icon_dir: Option<PathBuf>,
     },
-    /// Serve MCP over stdio (for harness / OpenCode / other MCP clients)
+    /// Serve MCP over stdio for any MCP client
     ServeStdio,
     /// Serve MCP over streamable HTTP (POST /mcp, GET /health)
     ServeHttp {
@@ -261,7 +261,7 @@ enum Commands {
     },
     /// Print the effective configuration (secrets redacted)
     Config,
-    /// Launch the desktop IDE window (requires building with --features ui)
+    /// Launch the desktop app (requires building with --features ui)
     Ui,
 }
 
@@ -1120,16 +1120,41 @@ async fn launch_ui(_config: Config, _workspace: Option<&Path>) -> Result<()> {
     )
 }
 
+fn legacy_path_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+fn apply_legacy_cli_env(cli: &mut Cli) {
+    if cli.config.is_none() {
+        cli.config = legacy_path_env("MCP_IDE_CONFIG");
+    }
+    if cli.workspace.is_none() {
+        cli.workspace = legacy_path_env("MCP_IDE_WORKSPACE");
+    }
+}
+
+fn apply_legacy_ui_env(cli: &mut UiCli) {
+    if cli.config.is_none() {
+        cli.config = legacy_path_env("MCP_IDE_CONFIG");
+    }
+    if cli.workspace.is_none() {
+        cli.workspace = legacy_path_env("MCP_IDE_WORKSPACE");
+    }
+}
+
 /// Synchronous entry point for the `harness-ui` desktop binary, which opens
 /// the GUI window directly (no subcommand needed).
 pub fn ui_main_entry() {
-    let cli = match UiCli::try_parse() {
+    let mut cli = match UiCli::try_parse() {
         Ok(cli) => cli,
         Err(err) => {
             err.print().ok();
             std::process::exit(if err.use_stderr() { 2 } else { 0 });
         }
     };
+    apply_legacy_ui_env(&mut cli);
     let mut config = match Config::load(cli.config.as_deref()) {
         Ok(c) => c,
         Err(err) => {
@@ -1175,7 +1200,7 @@ pub fn ui_main_entry() {
 
 /// Synchronous entry point shared by the `harness` and `mcp-ide` binaries.
 pub fn main_entry() {
-    let cli = match Cli::try_parse() {
+    let mut cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) => {
             // clap prints help/version to stdout and errors to stderr with proper exit codes.
@@ -1183,6 +1208,7 @@ pub fn main_entry() {
             std::process::exit(if err.use_stderr() { 2 } else { 0 });
         }
     };
+    apply_legacy_cli_env(&mut cli);
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
